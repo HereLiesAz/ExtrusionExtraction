@@ -5,6 +5,11 @@ import kotlin.math.*
 /** Reference limit bounds the retained image/depth arrays on mobile, not the number of generations. */
 const val MAX_REFERENCES = 24
 
+/** Shared-camera center agreement limit between windows, as a fraction of the typical shared depth.
+ * Real DA3 windows on small cutout references disagree by up to ~15%; ten percent rejected them.
+ */
+const val WINDOW_OFFSET_TOLERANCE = .20f
+
 /** Plan fixed-size inference windows, preserving at least two shared reference images. */
 fun viewWindows(count:Int):List<IntRange> {
     require(count in VIEW_COUNT..MAX_REFERENCES)
@@ -69,7 +74,7 @@ fun appendWindow(established:List<CameraView>, start:Int, local:List<CameraView>
     val globalAnchor=established[start];val localAnchor=local.first()
     val a=multiply(transpose(rotation(globalAnchor)),rotation(localAnchor))
     val offset=center(globalAnchor)-transform(a,center(localAnchor))*scale
-    val depthTolerance=median(typicalDepths)*.10f
+    val depthTolerance=median(typicalDepths)*WINDOW_OFFSET_TOLERANCE
     for(i in 0 until overlap) {
         val global=established[start+i];val candidate=local[i]
         val predicted=multiply(rotation(candidate),transpose(a))

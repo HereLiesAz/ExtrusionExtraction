@@ -118,7 +118,8 @@ suspend fun generateLocal(model:File, images:List<ViewImage>, resolution:Int,
     generateLocal(model,images,resolution,automaticMask,ReconstructionAcceleration(),progress)
 
 /** Opt-in automation. Both default off so Android and desktop keep their explicit contracts.
- * [autoOrder] derives the reference order from estimated camera poses (the first reference stays first).
+ * [autoOrder] derives the reference order from estimated camera poses (the first reference stays first)
+ * and skips references at the same viewpoint as an earlier one, logging each skip.
  * [detailFallback] steps mesh detail down by 16 cells (minimum 32) when surface repair or validation
  * fails, reporting each step; it never changes models, devices or inputs.
  */
@@ -130,7 +131,7 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
                           progress:(String)->Unit,
                           automation:ReconstructionOptions=ReconstructionOptions()):ReconstructionSession = withContext(Dispatchers.Default) {
     require(model.isFile) { "Import the DA3 four-view model first." }
-    val windows=viewWindows(images.size)
+    viewWindows(images.size) // validates the reference count before any model work
     val context=currentCoroutineContext()
     // Keep original RGB for DA3 pose estimation; use the learned alpha only for geometry.
     progress("ONNX execution provider: "+acceleration.onnx.name)
@@ -170,10 +171,11 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
                 }
             }
             val order=if(automation.autoOrder && images.size>VIEW_COUNT)
-                estimateViewOrder(images,masked,::infer,{ context.ensureActive() },progress)
+                estimateViewOrder(images,masked,::infer,{ context.ensureActive() },progress).order
             else images.indices.toList()
             val ordered=order.map { images[it] }
             val orderedMasked=order.map { masked[it] }
+            val windows=viewWindows(order.size)
             for((windowIndex,window) in windows.withIndex()) {
                 context.ensureActive()
                 progress("Estimating depth and cameras: window ${windowIndex+1}/${windows.size}")

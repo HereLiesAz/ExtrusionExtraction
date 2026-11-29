@@ -73,7 +73,35 @@ fun orderByAzimuth(angles:List<Double>,first:Int=0):List<Int> {
 
 fun orderViewsByAzimuth(poses:List<ViewPose>,first:Int=0):List<Int> = orderByAzimuth(viewAzimuths(poses,first),first)
 
-/** Estimate a viewpoint order from DA3 poses without any user-supplied order.
+/** Views closer than this in azimuth carry almost no new information and destabilise overlap checks. */
+const val DUPLICATE_VIEW_DEGREES = 10.0
+
+/** Result of viewpoint planning: [order] indexes the views to use; each [skipped] pair is
+ * (skipped view, kept view at the same viewpoint). Indices refer to the original input list. */
+class ViewPlan(val order:List<Int>,val skipped:List<Pair<Int,Int>>)
+
+private fun separation(a:Double,b:Double):Double {
+    val d=abs(a-b)%(2*PI)
+    return minOf(d,2*PI-d)
+}
+
+/** Skip views at the same viewpoint as an earlier kept view (earlier input wins, so the first view
+ * always survives). Never skips below [VIEW_COUNT] views: the least redundant skipped views return.
+ */
+fun planViews(angles:List<Double>,duplicateDegrees:Double=DUPLICATE_VIEW_DEGREES):ViewPlan {
+    val limit=duplicateDegrees*PI/180
+    val kept=mutableListOf<Int>();val dropped=mutableListOf<Int>()
+    for(i in angles.indices) if(kept.all { separation(angles[i],angles[it])>=limit }) kept.add(i) else dropped.add(i)
+    while(kept.size<VIEW_COUNT && dropped.isNotEmpty()) {
+        val back=dropped.maxBy { d->kept.minOf { separation(angles[d],angles[it]) } }
+        dropped.remove(back);kept.add(back)
+    }
+    val order=orderByAzimuth(kept.map { angles[it] }).map { kept[it] }
+    val skipped=dropped.map { d->d to kept.minBy { separation(angles[d],angles[it]) } }
+    return ViewPlan(order,skipped)
+}
+
+/** Estimate a viewpoint order, and skip duplicate viewpoints, from DA3 poses without user input.
  *
  * [infer] runs one four-view window and returns cameras whose [CameraView.image] are the supplied
  * (possibly masked) images. Every window contains the first reference plus three others, so each
@@ -84,7 +112,7 @@ fun orderViewsByAzimuth(poses:List<ViewPose>,first:Int=0):List<Int> = orderByAzi
  */
 fun estimateViewOrder(images:List<ViewImage>,masked:List<ViewImage>,
                       infer:(List<ViewImage>,List<ViewImage>)->List<CameraView>,
-                      checkpoint:()->Unit={},progress:(String)->Unit={}):List<Int> {
+                      checkpoint:()->Unit={},progress:(String)->Unit={}):ViewPlan {
     require(images.size in VIEW_COUNT..MAX_REFERENCES && masked.size==images.size)
     val others=(1 until images.size).toList()
     val groups=others.chunked(VIEW_COUNT-1)
@@ -97,7 +125,8 @@ fun estimateViewOrder(images:List<ViewImage>,masked:List<ViewImage>,
         val azimuth=viewAzimuths(infer(window.map { images[it] },window.map { masked[it] }).map(::viewPose))
         for((i,view) in group.withIndex()) angle[view]=azimuth[i+1]
     }
-    val order=orderByAzimuth(angle.toList())
-    progress("Viewpoint order: "+order.joinToString(", ") { (it+1).toString() })
-    return order
+    val plan=planViews(angle.toList())
+    for((view,kept) in plan.skipped) progress("Skipping reference ${view+1}: same viewpoint as reference ${kept+1} (${Math.round(Math.toDegrees(separation(angle[view],angle[kept])))}°)")
+    progress("Viewpoint order: "+plan.order.joinToString(", ") { (it+1).toString() })
+    return plan
 }

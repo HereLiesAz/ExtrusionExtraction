@@ -48,4 +48,16 @@ class WindowAlignmentTest {
         bad[1]=view(3,3f,matrix)
         assertFailsWith<IllegalArgumentException>{appendWindow(established(),2,bad)}
     }
+
+    /** Real DA3 windows disagreed by 15% of depth; limit is 20%, not 10%. */
+    @Test fun toleratesModerateCenterDisagreementButNotLarge() {
+        fun shifted(fraction:Float):List<CameraView> {
+            val moved=local().toMutableList()
+            // Typical shared depth is 6 in the established frame; local scale is 2, so shift by fraction*6/2.
+            moved[1]=view(3,3f,moved[1].extrinsic.copyOf().also { it[3]+=fraction*6f/2f })
+            return moved
+        }
+        assertEquals(6,appendWindow(established(),2,shifted(.15f)).size)
+        assertFailsWith<IllegalArgumentException>{appendWindow(established(),2,shifted(.30f))}
+    }
 }
