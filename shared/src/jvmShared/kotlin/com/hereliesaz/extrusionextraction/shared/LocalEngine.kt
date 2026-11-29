@@ -117,10 +117,18 @@ suspend fun generateLocal(model:File, images:List<ViewImage>, resolution:Int,
                           progress:(String)->Unit):ReconstructionSession =
     generateLocal(model,images,resolution,automaticMask,ReconstructionAcceleration(),progress)
 
+/** Opt-in automation. Both default off so Android and desktop keep their explicit contracts.
+ * [autoOrder] derives the reference order from estimated camera poses (the first reference stays first).
+ * [detailFallback] steps mesh detail down by 16 cells (minimum 32) when surface repair or validation
+ * fails, reporting each step; it never changes models, devices or inputs.
+ */
+data class ReconstructionOptions(val autoOrder:Boolean=false,val detailFallback:Boolean=false)
+
 /** Headless execution may select accelerators without changing the Android/desktop local contract. */
 suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,automaticMask:Boolean,
                           acceleration:ReconstructionAcceleration,
-                          progress:(String)->Unit):ReconstructionSession = withContext(Dispatchers.Default) {
+                          progress:(String)->Unit,
+                          automation:ReconstructionOptions=ReconstructionOptions()):ReconstructionSession = withContext(Dispatchers.Default) {
     require(model.isFile) { "Import the DA3 four-view model first." }
     val windows=viewWindows(images.size)
     val context=currentCoroutineContext()
@@ -135,10 +143,8 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     OrtSession.SessionOptions().use { options ->
         options.configureReconstruction(acceleration.onnx)
         env.createSession(model.absolutePath,options).use { session ->
-            for((windowIndex,window) in windows.withIndex()) {
-                context.ensureActive()
-                progress("Estimating depth and cameras: window ${windowIndex+1}/${windows.size}")
-                val refs=window.map { images[it] }
+            /** One four-view DA3 window. Pose estimation sees original RGB; geometry sees the masked images. */
+            fun infer(refs:List<ViewImage>,maskedRefs:List<ViewImage>):List<CameraView> {
                 for((v,image) in refs.withIndex()) for(i in 0 until pixels) {
                     val argb=image.argb[i]
                     val alpha=(argb ushr 24)/255f
@@ -147,7 +153,7 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
                         input[(v*3+c)*pixels+i]=(color*alpha+1f-alpha-mean[c])/std[c]
                     }
                 }
-                val local=OnnxTensor.createTensor(env,FloatBuffer.wrap(input),longArrayOf(1,4,3,504,504)).use { tensor ->
+                return OnnxTensor.createTensor(env,FloatBuffer.wrap(input),longArrayOf(1,4,3,504,504)).use { tensor ->
                     session.run(mapOf("images" to tensor)).use { result ->
                         fun read(name:String, count:Int):FloatArray {
                             val value=result.get(name).orElseThrow { IllegalArgumentException("Missing output: "+name) } as OnnxTensor
@@ -157,24 +163,53 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
                         }
                         val depth=read("depth",4*pixels);val confidence=read("depth_conf",4*pixels)
                         val k=read("intrinsics",36);val extrinsic=read("extrinsics",48)
-                        List(4) { i -> CameraView(masked[window.first+i],depth.copyOfRange(i*pixels,(i+1)*pixels),
+                        List(4) { i -> CameraView(maskedRefs[i],depth.copyOfRange(i*pixels,(i+1)*pixels),
                             confidence.copyOfRange(i*pixels,(i+1)*pixels),k.copyOfRange(i*9,(i+1)*9),
                             extrinsic.copyOfRange(i*12,(i+1)*12)) }
                     }
                 }
+            }
+            val order=if(automation.autoOrder && images.size>VIEW_COUNT)
+                estimateViewOrder(images,masked,::infer,{ context.ensureActive() },progress)
+            else images.indices.toList()
+            val ordered=order.map { images[it] }
+            val orderedMasked=order.map { masked[it] }
+            for((windowIndex,window) in windows.withIndex()) {
+                context.ensureActive()
+                progress("Estimating depth and cameras: window ${windowIndex+1}/${windows.size}")
+                val local=infer(window.map { ordered[it] },window.map { orderedMasked[it] })
                 views=if(views.isEmpty()) local else appendWindow(views,window.first,local)
                 progress("Depth and cameras: ${windowIndex+1}/${windows.size} windows complete")
             }
         }
     }
     context.ensureActive()
-    progress("Fusing calibrated depth")
-    val surface=fuse(views,resolution) { context.ensureActive() }
-    progress("Repairing and validating surface topology")
-    val mesh=repairMesh(surface.mesh) { context.ensureActive() }
-    progress("Checking geometric intersections")
-    val collision=firstNonAdjacentIntersection(mesh) { context.ensureActive() }
-    require(collision==null) { "Intersecting non-adjacent faces: "+collision+". Improve reference coverage." }
+    // Detail ladder: requested cells, then 16 fewer at a time down to 32, only when fallback is enabled.
+    val ladder=listOf(resolution)+if(automation.detailFallback) generateSequence(resolution-16) { it-16 }.takeWhile { it>=32 }.toList() else emptyList()
+    var attempt=0
+    var built:Pair<ReconstructedSurface,Mesh>?=null
+    val failures=mutableListOf<String>()
+    while(built==null) {
+        val cells=ladder[attempt]
+        try {
+            progress("Fusing calibrated depth"+if(attempt>0) " at $cells cells" else "")
+            val fused=fuse(views,cells) { context.ensureActive() }
+            progress("Repairing and validating surface topology")
+            val repaired=repairMesh(fused.mesh) { context.ensureActive() }
+            progress("Checking geometric intersections")
+            val collision=firstNonAdjacentIntersection(repaired) { context.ensureActive() }
+            require(collision==null) { "Intersecting non-adjacent faces: "+collision+". Improve reference coverage." }
+            built=fused to repaired
+        } catch(e:IllegalArgumentException) {
+            failures.add("$cells cells: ${e.message}")
+            if(attempt+1>=ladder.size) throw if(failures.size==1) e else IllegalArgumentException(
+                "Surface failed at every mesh detail tried (${failures.joinToString("; ")}).",e)
+            progress("Mesh detail $cells failed (${e.message}); retrying at ${ladder[attempt+1]} cells")
+            attempt++
+        }
+    }
+    val surface=built.first
+    val mesh=built.second
     val calibratedViews=views
     val buildVariant:suspend (RigMode,(String)->Unit)->GeneratedModel={ rig, progress ->
         withContext(Dispatchers.Default) {

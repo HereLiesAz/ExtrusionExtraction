@@ -77,7 +77,9 @@ fun appendWindow(established:List<CameraView>, start:Int, local:List<CameraView>
         val angle=acos(((delta[0]+delta[4]+delta[8]-1f)/2f).coerceIn(-1f,1f))
         val distance=norm(transform(a,center(candidate))*scale+offset-center(global))
         require(angle.isFinite() && angle<=PI/12 && distance.isFinite() && distance<=depthTolerance) {
-            "Camera poses disagree across windows. Reorder or replace overlapping views."
+            "Camera poses disagree across windows. Reorder or replace overlapping views. " +
+                "Shared view ${i+1}/$overlap: rotation ${(angle*180/PI).roundToInt()}° (limit 15°), " +
+                "offset ${(distance*1000).roundToInt()/1000f} (limit ${(depthTolerance*1000).roundToInt()/1000f})."
         }
     }
     return established+local.drop(overlap).map { view ->
