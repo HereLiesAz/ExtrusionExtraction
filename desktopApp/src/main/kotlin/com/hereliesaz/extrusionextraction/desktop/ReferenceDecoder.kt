@@ -2,7 +2,7 @@ package com.hereliesaz.extrusionextraction.desktop
 
 import com.hereliesaz.extrusionextraction.shared.IMAGE_SIZE
 import com.hereliesaz.extrusionextraction.shared.ViewImage
-import java.awt.image.BufferedImage
+import com.hereliesaz.extrusionextraction.shared.fitReferenceImage
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -22,12 +22,7 @@ internal fun decodeReference(file: File): ViewImage {
             reader.read(0,params)
         } finally { reader.dispose() }
     }
-    val resized=BufferedImage(IMAGE_SIZE,IMAGE_SIZE,BufferedImage.TYPE_INT_ARGB)
-    val graphics=resized.createGraphics()
-    try {
-        graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
-            java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-        graphics.drawImage(image,0,0,IMAGE_SIZE,IMAGE_SIZE,null)
-    } finally { graphics.dispose() }
-    return ViewImage(file.name,resized.getRGB(0,0,IMAGE_SIZE,IMAGE_SIZE,null,0,IMAGE_SIZE))
+    // Same aspect-preserving, alpha-aware framing as the desktop, Android and web workspaces.
+    return fitReferenceImage(file.name,image.width,image.height,
+        image.getRGB(0,0,image.width,image.height,null,0,image.width))
 }
