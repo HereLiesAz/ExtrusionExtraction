@@ -76,3 +76,24 @@ used to abort now completes (using as few as four views). Limitation: only views
 
 Adjustment summary: `AdjustmentLog` collects skipped/reordered references and lower mesh detail from the engine's progress messages into
 `ReconstructionSession.notes` (the desktop worker passes them to the UI through a `notes` file); the result card lists them and headless runs print them.
+
+## Global pose averaging (evaluated, not shipped)
+
+Question: would solving all overlapping DA3 windows jointly, averaging each view's pose over every window containing it, beat the
+current sequential chain (`alignWindows`) on the nine-image capture? Raw per-window DA3 outputs were dumped (temporary, uncommitted)
+and alignment variants prototyped offline. Score: cross-view silhouette consistency (share of a view's surface points that land
+within 8 px of another view's silhouette) and silhouette IoU / largest-component share of the fused occupancy (8 views, 40 cells).
+
+| alignment | consistency | IoU | components | largest |
+|---|---|---|---|---|
+| current chain (Kotlin, stride 2) | 0.59 | 0.44 | 30 | 0.75 |
+| chain, own formulas, stride 2 | 0.52 | 0.39 | 67 | 0.72 |
+| chain, stride 1 (more windows, more hops) | 0.34 | 0.32 | 88 | 0.47 |
+| consensus over stride-1 windows (median pose and depth) | 0.26 | 0.28 | 45 | 0.60 |
+| joint least squares over all shared views (soft-L1 / Huber / linear) | 0.23-0.25 | 0.27 | 50-57 | 0.60-0.94 |
+| star, every window shares two anchors with the first (4 anchor pairs) | 0.25-0.30 | 0.34-0.44 | 10-54 | 0.57-0.63 |
+
+Result: nothing beat the current chain. More windows and more hops made it worse (each hop adds roughly 10% scale and a few degrees
+of rotation noise, and the noise is not independent between windows, so averaging does not cancel it). The inconsistency is a property of the DA3
+estimates for this subject, not of how windows are chained. Not changed. Caveats: one subject, 8 views; the chain accumulates error per hop, so
+24-view sets may behave differently, which these data cannot show.
