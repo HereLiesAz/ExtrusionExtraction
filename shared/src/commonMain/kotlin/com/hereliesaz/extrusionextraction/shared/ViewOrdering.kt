@@ -105,6 +105,37 @@ fun planViews(angles:List<Double>,duplicateDegrees:Double=DUPLICATE_VIEW_DEGREES
     return ViewPlan(order,skipped)
 }
 
+/** Windows per measurement round are independent, so each round is a separate estimate of every azimuth. */
+const val ORDER_ROUNDS = 3
+
+/** Smallest circular separation between two azimuths, in radians. */
+internal fun azimuthSeparation(a:Double,b:Double)=separation(a,b)
+
+/** Robust centre of several azimuth estimates: the estimate closest to all the others (the circular
+ * medoid), then the mean of every estimate within [AGREEMENT_DEGREES] of it. One outlier cannot move the result.
+ */
+fun consensusAzimuth(estimates:List<Double>):Double {
+    require(estimates.isNotEmpty())
+    if(estimates.size<3) return estimates.first()
+    val medoid=estimates.minBy { e->estimates.sumOf { separation(e,it) } }
+    val near=estimates.filter { separation(it,medoid)<=AGREEMENT_DEGREES*PI/180 }
+    var x=0.0;var y=0.0
+    for(a in near) { x+=kotlin.math.cos(a-medoid);y+=kotlin.math.sin(a-medoid) }
+    val tau=2*PI
+    return (((medoid+atan2(y,x))%tau)+tau)%tau
+}
+
+private const val AGREEMENT_DEGREES = 30.0
+
+/** Order in which round [round] lays the other views out before grouping them into windows. Different
+ * rounds use different strides so every view meets different companions in each round. */
+internal fun roundLayout(count:Int,round:Int):List<Int> {
+    fun gcd(a:Int,b:Int):Int = if(b==0) a else gcd(b,a%b)
+    val steps=(1 until maxOf(count,2)).filter { gcd(it,count)==1 }
+    val step=if(steps.isEmpty()) 1 else steps[round%steps.size]
+    return List(count) { (it*step)%count }
+}
+
 /** Estimate a viewpoint order, and skip duplicate viewpoints, from DA3 poses without user input.
  *
  * [infer] runs one four-view window and returns cameras whose [CameraView.image] are the supplied
@@ -113,24 +144,38 @@ fun planViews(angles:List<Double>,duplicateDegrees:Double=DUPLICATE_VIEW_DEGREES
  * No cross-window alignment is used: independent DA3 windows can disagree on pose and scale, and
  * only the relative azimuth within a window is needed. A short final group is padded with views
  * already measured; the padding's estimates are ignored.
+ *
+ * DA3 mis-places ambiguous views (blank backs look like fronts), and one window's mistake would
+ * misorder the capture. The measurement is therefore repeated for up to [rounds] rounds in which each
+ * view meets different companions, and [consensusAzimuth] takes the robust centre of the estimates.
  */
 fun estimateViewOrder(images:List<ViewImage>,masked:List<ViewImage>,
                       infer:(List<ViewImage>,List<ViewImage>)->List<CameraView>,
-                      checkpoint:()->Unit={},progress:(String)->Unit={}):ViewPlan {
+                      checkpoint:()->Unit={},progress:(String)->Unit={},rounds:Int=ORDER_ROUNDS):ViewPlan {
     require(images.size in VIEW_COUNT..MAX_REFERENCES && masked.size==images.size)
+    require(rounds>=1)
     val others=(1 until images.size).toList()
-    val groups=others.chunked(VIEW_COUNT-1)
-    val angle=DoubleArray(images.size)
-    for((g,group) in groups.withIndex()) {
-        checkpoint()
-        progress("Estimating viewpoints: window ${g+1}/${groups.size}")
-        val padding=others.filter { it !in group }.take(VIEW_COUNT-1-group.size)
-        val window=listOf(0)+group+padding
-        val azimuth=viewAzimuths(infer(window.map { images[it] },window.map { masked[it] }).map(::viewPose))
-        for((i,view) in group.withIndex()) angle[view]=azimuth[i+1]
+    // One group holds every other view: a second round would run the identical window again.
+    val effectiveRounds=if(others.size<=VIEW_COUNT-1) 1 else rounds
+    val estimates=List(images.size){mutableListOf<Double>()}
+    val total=effectiveRounds*others.chunked(VIEW_COUNT-1).size
+    var done=0
+    for(round in 0 until effectiveRounds) {
+        val layout=roundLayout(others.size,round).map { others[it] }
+        for(group in layout.chunked(VIEW_COUNT-1)) {
+            checkpoint()
+            progress("Estimating viewpoints: window ${++done}/$total")
+            val padding=others.filter { it !in group }.take(VIEW_COUNT-1-group.size)
+            val window=listOf(0)+group+padding
+            val azimuth=viewAzimuths(infer(window.map { images[it] },window.map { masked[it] }).map(::viewPose))
+            for((i,view) in group.withIndex()) estimates[view].add(azimuth[i+1])
+        }
     }
+    val angle=DoubleArray(images.size)
+    for(view in others) angle[view]=consensusAzimuth(estimates[view])
     // Azimuths are logged so unreliable references (e.g. blank backs DA3 cannot tell from fronts) are visible.
-    for(view in others) progress("Reference ${view+1}: azimuth ${degrees(angle[view])}°")
+    for(view in others) progress("Reference ${view+1}: azimuth ${degrees(angle[view])}°"+
+        if(estimates[view].size>1) " (estimates "+estimates[view].joinToString(", ") { "${degrees(it)}°" }+")" else "")
     val plan=planViews(angle.toList())
     for((view,kept) in plan.skipped) progress("Skipping reference ${view+1}: same viewpoint as reference ${kept+1} (${degrees(separation(angle[view],angle[kept]))}°)")
     progress("Viewpoint order: "+plan.order.joinToString(", ") { (it+1).toString() })

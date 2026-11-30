@@ -53,21 +53,25 @@ class ViewOrderingTest {
         val t=Vec3(-(rq[0]*cc.x+rq[1]*cc.y+rq[2]*cc.z),-(rq[3]*cc.x+rq[4]*cc.y+rq[5]*cc.z),-(rq[6]*cc.x+rq[7]*cc.y+rq[8]*cc.z))
         return floatArrayOf(rq[0],rq[1],rq[2],t.x,rq[3],rq[4],rq[5],t.y,rq[6],rq[7],rq[8],t.z)
     }
-    private fun fakeInfer(windows:MutableList<List<Int>> = mutableListOf(),az:List<Double> = azimuths,imgs:List<ViewImage> = images):(List<ViewImage>,List<ViewImage>)->List<CameraView> {
+    /** [bad] gives a wrong azimuth for (window number, view index), modelling DA3 mis-placing an ambiguous view. */
+    private fun fakeInfer(windows:MutableList<List<Int>> = mutableListOf(),az:List<Double> = azimuths,imgs:List<ViewImage> = images,
+                          bad:(Int,Int)->Double? = { _,_->null }):(List<ViewImage>,List<ViewImage>)->List<CameraView> {
         return { refs,masked->
             // Every window reports its own world frame, scale-free here but rotated differently.
-            val frame=windows.size*.7
+            val number=windows.size
+            val frame=number*.7
             windows.add(refs.map { imgs.indexOf(it) })
             refs.mapIndexed { i,image->
+                val index=imgs.indexOf(image)
                 CameraView(masked[i],FloatArray(IMAGE_SIZE*IMAGE_SIZE){4f},FloatArray(IMAGE_SIZE*IMAGE_SIZE){1f},k,
-                    extrinsic(pose(az[imgs.indexOf(image)]),frame))
+                    extrinsic(pose(bad(number,index)?:az[index]),frame))
             }
         }
     }
 
     @Test fun recoversViewpointOrderWithoutCrossWindowAlignment() {
         val log=mutableListOf<String>();val windows=mutableListOf<List<Int>>()
-        val order=estimateViewOrder(images,images,fakeInfer(windows),progress={log.add(it)}).order
+        val order=estimateViewOrder(images,images,fakeInfer(windows),progress={log.add(it)},rounds=1).order
         assertEquals(listOf(0,6,3,1,7,4,5,2),order)
         assertEquals("Viewpoint order: 1, 7, 4, 2, 8, 5, 6, 3",log.last())
         // 7 other views: groups of 3, 3 and 1 (padded); every window anchors on view 0.
@@ -106,5 +110,49 @@ class ViewOrderingTest {
         val plan=planViews(listOf(1.0,359.0,180.0,90.0,270.0).map { Math.toRadians(it) })
         assertEquals(listOf(1 to 0),plan.skipped)
         assertEquals(setOf(0,2,3,4),plan.order.toSet())
+    }
+
+    // --- Repeated measurement ------------------------------------------------------------------
+    @Test fun consensusIgnoresOneOutlierAndWrapsAround() {
+        fun deg(a:Double)=a*180/PI
+        assertEquals(40.0,deg(consensusAzimuth(listOf(40.0,41.0,200.0).map { it*PI/180 })),1.5)
+        // 350 and 10 straddle zero; the mean must be near 0, not 180.
+        val wrapped=deg(consensusAzimuth(listOf(350.0,10.0,5.0).map { it*PI/180 }))
+        assertTrue(wrapped<10.0 || wrapped>350.0,"wrapped=$wrapped")
+        assertEquals(77.0,deg(consensusAzimuth(listOf(77.0*PI/180))),1e-6)
+    }
+
+    @Test fun roundsLayViewsOutDifferentlyAndKeepEveryViewOnce() {
+        for(count in 3..11) for(round in 0..2) assertEquals((0 until count).toList(),roundLayout(count,round).sorted(),"count=$count round=$round")
+        val first=roundLayout(7,0).chunked(3);val second=roundLayout(7,1).chunked(3)
+        // No view keeps the same companions it had in round 0 (7 is prime, so strides 1 and 2 differ).
+        for(v in 0 until 7) assertNotEquals(first.first { v in it }.toSet(),second.first { v in it }.toSet())
+    }
+
+    @Test fun repeatedRoundsOutvoteOneWindowThatMisplacesAView() {
+        // View 3 (really 280 degrees) is misplaced at 30 degrees, but only by the first window that contains it.
+        val windows=mutableListOf<List<Int>>();var misplaced=false
+        val single=estimateViewOrder(images,images,fakeInfer(windows,bad={_,v->if(v==3&&!misplaced) {misplaced=true;30.0} else null}),rounds=1).order
+        assertNotEquals(listOf(0,6,3,1,7,4,5,2),single)
+        windows.clear();misplaced=false
+        val log=mutableListOf<String>()
+        val voted=estimateViewOrder(images,images,fakeInfer(windows,bad={_,v->if(v==3&&!misplaced) {misplaced=true;30.0} else null}),progress={log.add(it)}).order
+        assertEquals(listOf(0,6,3,1,7,4,5,2),voted)
+        assertEquals(9,windows.size)   // 3 rounds x 3 windows
+        assertTrue(log.any { it.startsWith("Reference 4: azimuth 280°") && it.contains("estimates") },log.toString())
+    }
+
+    @Test fun fourViewsDoNotRepeatTheSameWindow() {
+        val windows=mutableListOf<List<Int>>();val sub=images.take(4)
+        estimateViewOrder(sub,sub,fakeInfer(windows))
+        assertEquals(1,windows.size)
+    }
+
+    @Test fun orderIsIndependentOfInputOrderWhenEstimatesAreExact() {
+        // Reversing the input (keeping view 0 first) must give the same neighbours.
+        val perm=listOf(0)+(1 until 8).toList().reversed()
+        val az=perm.map { azimuths[it] };val imgs=sheet(az)
+        val order=estimateViewOrder(imgs,imgs,fakeInfer(az=az,imgs=imgs)).order.map { perm[it] }
+        assertEquals(listOf(0,6,3,1,7,4,5,2),order)
     }
 }
