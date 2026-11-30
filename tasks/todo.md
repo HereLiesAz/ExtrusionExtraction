@@ -46,3 +46,17 @@ Reproduced locally with `./gradlew -p webApp jsBrowserDistribution`. Two causes,
    ("repository 'Distributions at https://nodejs.org/dist' was added by unknown code"). Now `PREFER_SETTINGS` with the same two ivy repositories declared in settings.
 2. `ViewOrdering.kt` (commonMain, compiled for JS) used JVM-only `Math.round`/`Math.toDegrees` since PR #32. Now `kotlin.math`.
 Regression test: `scripts/test_common_main_portable.py` rejects JVM-only APIs in commonMain. Not verified here: the central workflow itself (log unreadable from this session).
+
+## Mesh quality (fusion)
+
+Diagnosis on the nine-image set (calibrated views dumped and analysed offline): the fused surface was shattered by
+(1) flying pixels at silhouette edges, (2) hard single-view silhouette carving against mutually inconsistent poses,
+(3) a thin truncation band that left hollow cores and multiple shells, and (4) clamped marching-tetrahedra vertices
+that collapsed to near-zero-area triangles, which were dropped and left pinholes repair then rejected (this, not the
+geometry, was why only 32 cells ever worked).
+Fixed in `fuse` (`Geometry.kt`): edge erosion + depth-jump filter, carve tolerance + two-view vote, 6-voxel truncation,
+enclosed-cavity fill, floating-fragment removal, vertex clamp 0.05. Synthetic regression tests: `FusionTest.kt`
+(consistent views; flying pixels; depth biases; everything together). The depth-bias and dirty-view tests fail on the old fusion.
+Real data at the default 64 cells now succeeds with no detail fallback on all three tested orderings; the 4 large views give a
+coherent figure. Remaining: views DA3 cannot place (blank backs) still duplicate parts (the 8-view set shows three parallel
+bodies from the side). Silhouette-only pose refinement was tried and rejected (moved views up to 57 degrees; ill-posed for thin symmetric subjects).
