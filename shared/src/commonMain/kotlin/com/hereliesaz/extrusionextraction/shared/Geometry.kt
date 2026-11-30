@@ -66,6 +66,114 @@ class Mesh(val vertices: List<Vec3>, val colors: List<Vec3>, val indices: IntArr
 }
 internal fun linear(c: Int): Float { val v=c/255f; return if(v<=.04045f) v/12.92f else ((v+.055f)/1.055f).pow(2.4f) }
 
+/** Fusion tolerances for real calibrations. DA3 depth and pose disagree between views by a few voxels,
+ * and its depth at silhouette edges mixes foreground and background. Measured on a nine-image capture:
+ * hard single-view carving plus thin truncation shattered the surface into dozens of fragments.
+ */
+internal const val FUSION_EDGE_ERODE_PX = 4          // foreground pixels this close to the silhouette edge give no depth
+internal const val FUSION_DEPTH_JUMP = .03f          // depth range over 5x5 above this fraction of depth marks an edge
+internal const val FUSION_CARVE_TOLERANCE_PX = 8     // a pixel carves only if no foreground lies within this radius
+internal const val FUSION_CARVE_VOTES = 2            // views that must agree before a voxel is carved away
+internal const val FUSION_TRUNCATION_VOXELS = 6
+/** Surface vertices stay this far (fraction of a voxel edge) from grid corners, so neighbouring triangles
+ * never collapse to near-zero area (which dropped them and left pinholes surface repair then rejected). */
+internal const val FUSION_MIN_EDGE_T = .05f      // surface thickness, in voxels, over which views are averaged
+
+/** Per-view pixel classes for fusion. [geometry]: trustworthy depth. [background]: confidently outside the subject. */
+internal class FusionMask(val geometry: BooleanArray, val background: BooleanArray)
+
+/** True where any [src] pixel within [radius] (square window) is set. Separable, via prefix sums. */
+internal fun windowAny(src: BooleanArray, radius: Int): BooleanArray {
+    val n=IMAGE_SIZE
+    fun pass(input: BooleanArray, horizontal: Boolean): BooleanArray {
+        val out=BooleanArray(n*n)
+        val prefix=IntArray(n+1)
+        for(line in 0 until n) {
+            for(k in 0 until n) prefix[k+1]=prefix[k]+(if(input[if(horizontal) line*n+k else k*n+line]) 1 else 0)
+            for(k in 0 until n) {
+                val lo=max(0,k-radius);val hi=min(n,k+radius+1)
+                out[if(horizontal) line*n+k else k*n+line]=prefix[hi]-prefix[lo]>0
+            }
+        }
+        return out
+    }
+    return pass(pass(src,true),false)
+}
+
+internal fun fusionMask(v: CameraView): FusionMask {
+    val n=IMAGE_SIZE
+    val foreground=BooleanArray(n*n){ v.foreground(it) }
+    val core=windowAny(BooleanArray(n*n){ !foreground[it] },FUSION_EDGE_ERODE_PX).let { edge -> BooleanArray(n*n){ !edge[it] } }
+    val near=windowAny(foreground,FUSION_CARVE_TOLERANCE_PX)
+    val geometry=BooleanArray(n*n)
+    for(y in 0 until n) for(x in 0 until n) {
+        val i=y*n+x
+        if(!core[i] || !v.reliable(i)) continue
+        var lo=Float.POSITIVE_INFINITY;var hi=Float.NEGATIVE_INFINITY
+        for(dy in -2..2) for(dx in -2..2) {
+            val nx=x+dx;val ny=y+dy
+            if(nx !in 0 until n || ny !in 0 until n) continue
+            val d=v.depth[ny*n+nx]
+            if(d.isFinite() && d>0f) { if(d<lo) lo=d;if(d>hi) hi=d }
+        }
+        geometry[i]=hi-lo<FUSION_DEPTH_JUMP*v.depth[i]
+    }
+    return FusionMask(geometry,BooleanArray(n*n){ !near[it] })
+}
+
+/** Solidify the fused field: outside space that cannot reach the grid boundary through outside voxels
+ * is an unobserved interior (the core beyond the truncation band, or a gap between inconsistent
+ * surface layers), not free space, so it is set inside. Openings, such as an open-bottomed box, keep
+ * their interior because the flood fill reaches it. 6-connected, iterative.
+ */
+internal fun fillEnclosedCavities(field: FloatArray, n: Int, checkpoint: () -> Unit = {}) {
+    val reached=BooleanArray(field.size)
+    val stack=IntArray(field.size)
+    var top=0
+    fun push(i:Int) { if(!reached[i] && field[i]>=0f) { reached[i]=true;stack[top++]=i } }
+    for(a in 0 until n) for(b in 0 until n) {
+        push((a*n+b)*n);push((a*n+b)*n+n-1)          // x faces
+        push((a*n)*n+b);push(((a*n)+n-1)*n+b)        // y faces
+        push(a*n+b);push((n-1)*n*n+a*n+b)            // z faces
+    }
+    var steps=0
+    while(top>0) {
+        if(++steps%65536==0) checkpoint()
+        val i=stack[--top]
+        val x=i%n;val y=i/n%n;val z=i/n/n
+        if(x>0) push(i-1);if(x<n-1) push(i+1)
+        if(y>0) push(i-n);if(y<n-1) push(i+n)
+        if(z>0) push(i-n*n);if(z<n-1) push(i+n*n)
+    }
+    for(i in field.indices) if(field[i]>=0f && !reached[i]) field[i]=-1f
+}
+
+/** Components with fewer faces than this fraction of the largest are fusion dust, not parts. */
+internal const val FUSION_MIN_FRAGMENT_FRACTION = .01f
+
+/** Drop floating dust left by noisy calibration and renumber the surviving vertices.
+ * Returns the vertex indices kept (old index per new vertex) and the remapped triangles.
+ */
+internal fun dropFloatingFragments(vertexCount: Int, triangles: IntArray): Pair<IntArray, IntArray> {
+    val parent=IntArray(vertexCount){it}
+    fun find(a:Int):Int { var x=a;while(parent[x]!=x) { parent[x]=parent[parent[x]];x=parent[x] };return x }
+    for(f in 0 until triangles.size/3) {
+        val a=find(triangles[f*3]);val b=find(triangles[f*3+1]);val c=find(triangles[f*3+2])
+        parent[b]=a;parent[find(c)]=a
+    }
+    val faces=HashMap<Int,Int>()
+    for(f in 0 until triangles.size/3) { val root=find(triangles[f*3]);faces[root]=(faces[root] ?: 0)+1 }
+    val limit=(faces.values.max()*FUSION_MIN_FRAGMENT_FRACTION).toInt()
+    val keepFace=BooleanArray(triangles.size/3){ faces.getValue(find(triangles[it*3]))>limit }
+    val renumber=IntArray(vertexCount){-1};val kept=mutableListOf<Int>();val out=ArrayList<Int>()
+    for(f in keepFace.indices) if(keepFace[f]) for(k in 0..2) {
+        val v=triangles[f*3+k]
+        if(renumber[v]<0) { renumber[v]=kept.size;kept.add(v) }
+        out.add(renumber[v])
+    }
+    return kept.toIntArray() to out.toIntArray()
+}
+
 /** Confidence-weighted projective TSDF fusion, with transparent silhouette carving.
  * A bounded voxel grid controls memory use equally on Android and desktop. Marching
  * tetrahedra shares indexed edge vertices, avoiding per-view disconnected surfaces.
@@ -74,10 +182,11 @@ internal fun linear(c: Int): Float { val v=c/255f; return if(v<=.04045f) v/12.92
  */
 fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit = {}): ReconstructedSurface {
     require(views.size in VIEW_COUNT..MAX_REFERENCES && resolution in 32..128)
+    val masks=views.map(::fusionMask)
     val samples=mutableListOf<Vec3>()
-    for(v in views) for(y in 0 until IMAGE_SIZE step 8) for(x in 0 until IMAGE_SIZE step 8) {
+    for((vi,v) in views.withIndex()) for(y in 0 until IMAGE_SIZE step 8) for(x in 0 until IMAGE_SIZE step 8) {
         val i=y*IMAGE_SIZE+x
-        if(v.reliable(i)) v.world(x,y,v.depth[i]).let { if(it.finite()) samples.add(it) }
+        if(masks[vi].geometry[i]) v.world(x,y,v.depth[i]).let { if(it.finite()) samples.add(it) }
     }
     require(samples.size>=32) { "Insufficient valid foreground depth." }
     fun limits(values: List<Float>): Pair<Float,Float> {
@@ -91,7 +200,7 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit =
     val spacing=span/(resolution-6)
     val center=Vec3((lx+hx)/2,(ly+hy)/2,(lz+hz)/2)
     val origin=center-Vec3(1f,1f,1f)*(spacing*resolution/2)
-    val trunc=spacing*3
+    val trunc=spacing*FUSION_TRUNCATION_VOXELS
     val field=FloatArray(n*n*n){1f}
     fun index(x:Int,y:Int,z:Int)=(z*n+y)*n+x
     fun point(i:Int)=origin+Vec3((i%n).toFloat(),(i/n%n).toFloat(),(i/n/n).toFloat())*spacing
@@ -99,21 +208,23 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit =
         checkpoint()
         for(y in 1 until resolution) for(x in 1 until resolution) {
             val i=index(x,y,z); val world=point(i)
-            var sum=0f; var weight=0f; var carved=false
-            for(v in views) {
+            var sum=0f; var weight=0f; var votes=0
+            for((vi,v) in views.withIndex()) {
                 val camera=v.camera(world); val px=v.pixel(camera)
                 if(px<0 || !v.image.observed(px)) continue
-                if(!v.foreground(px)) { carved=true; break }
-                if(!v.reliable(px)) continue
+                val mask=masks[vi]
+                if(mask.background[px]) { if(++votes>=FUSION_CARVE_VOTES) break; continue }
+                if(!mask.geometry[px]) continue
                 val sdf=v.depth[px]-camera.z
                 if(sdf < -trunc) continue
                 val w=v.confidence[px].coerceIn(.01f,10f)
                 sum+=(sdf/trunc).coerceIn(-1f,1f)*w
                 weight+=w
             }
-            if(!carved && weight>0f) field[i]=sum/weight
+            if(votes<FUSION_CARVE_VOTES && weight>0f) field[i]=sum/weight
         }
     }
+    fillEnclosedCavities(field,n,checkpoint)
     val vertices=mutableListOf<Vec3>(); val colors=mutableListOf<Vec3>(); val triangles=mutableListOf<Int>()
     val cache=mutableMapOf<Long,Int>()
     fun color(world:Vec3):Vec3 {
@@ -130,7 +241,7 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit =
     fun edge(a:Int,b:Int):Int {
         val low=min(a,b); val high=max(a,b); val key=(low.toLong() shl 32) or high.toLong()
         return cache.getOrPut(key) {
-            val t=(field[a]/(field[a]-field[b])).coerceIn(.0001f,.9999f)
+            val t=(field[a]/(field[a]-field[b])).coerceIn(FUSION_MIN_EDGE_T,1f-FUSION_MIN_EDGE_T)
             val world=point(a)+(point(b)-point(a))*t
             val v=views.first().camera(world)
             vertices.add(Vec3(v.x,-v.y,-v.z)); colors.add(color(world)); vertices.lastIndex
@@ -172,11 +283,13 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit =
         }
     }
     require(triangles.isNotEmpty()) { "No surface recovered. Use overlapping, isolated reference views." }
-    val minY=vertices.minOf { it.y }; val height=vertices.maxOf { it.y }-minY
+    val (keptVertices,keptTriangles)=dropFloatingFragments(vertices.size,triangles.toIntArray())
+    val solid=keptVertices.map { vertices[it] }; val solidColors=keptVertices.map { colors[it] }
+    val minY=solid.minOf { it.y }; val height=solid.maxOf { it.y }-minY
     require(height>1e-6f)
-    val midX=(vertices.minOf { it.x }+vertices.maxOf { it.x })/2
-    val midZ=(vertices.minOf { it.z }+vertices.maxOf { it.z })/2
+    val midX=(solid.minOf { it.x }+solid.maxOf { it.x })/2
+    val midZ=(solid.minOf { it.z }+solid.maxOf { it.z })/2
     val offset=Vec3(midX,minY,midZ)
-    val mesh=Mesh(vertices.map { (it-offset)*(1f/height) },colors,triangles.toIntArray())
+    val mesh=Mesh(solid.map { (it-offset)*(1f/height) },solidColors,keptTriangles)
     return ReconstructedSurface(mesh,ReconstructionFrame(views.first(),offset,height,spacing))
 }

@@ -13,6 +13,7 @@ FORBIDDEN = [
     (re.compile(r"\bSystem\."), "java.lang.System"),
     (re.compile(r"\bString\.format\("), "String.format"),
     (re.compile(r"\.toBigInteger\("), "java.math.BigInteger helpers"),
+    (re.compile(r"\.(merge|computeIfAbsent|computeIfPresent|putIfAbsent)\("), "java.util.Map default methods (use get/set)"),
 ]
 
 
