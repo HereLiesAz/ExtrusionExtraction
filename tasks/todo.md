@@ -19,3 +19,12 @@ fallback, unrigged and humanoid GLBs exported. Geometry is fragmentary (scattere
 CLI: `run --args="<images-dir> --models <dir>"` completed the nine-image set with no other arguments. Failed runs leave no output folder; identical rerun accepted.
 
 Large renders only (6-9) via CLI: identical to the earlier four-view run (64 -> 48 -> 32 cells, fragmentary); resolution was not the limit.
+
+## Dependabot (build classpath)
+
+GitHub's alert API is not readable from the agent session (403). The Gradle build classpath (AGP 8.7.3) was resolved
+and checked against OSV instead: 60 advisories (3 critical, 22 high, 32 moderate, 2 low) across 14 artifacts, all
+transitive build-tool dependencies (netty, bouncycastle, guava, protobuf, jose4j, jdom2, commons-compress).
+`buildscript` constraints in the root `build.gradle.kts` raise them to fixed releases. Remaining: kotlin-gradle-plugin
+2.1.21 (fixed only in 2.4.20-Beta1; not upgraded). Revisit the constraints when AGP is upgraded.
+Verified: `:androidApp:assembleDebug` and `:shared:desktopTest` (98 tests) pass; headless tests pass.
