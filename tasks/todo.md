@@ -107,11 +107,11 @@ shortest Hamiltonian path from the first reference)? The order is permutation-st
 azimuth order, but it moves with the descriptor weights, and a photo-consistency check (rotate each view about the subject axis, score
 against the others) gave no usable signal (colour difference 0.11-0.20 across all rotations).
 
-Run through the real pipeline, nine-image capture, 64 cells, explicit order (no automatic ordering):
+Run through the real pipeline, nine-image capture (the control row has 8 views, the seriation rows all 9), 64 cells, explicit order (no automatic ordering):
 
 | order | views dropped as unalignable |
 |---|---|
-| current automatic order 1,8,5,4,2,7,3,6 | none |
+| current automatic order 1,8,5,4,2,7,3,6 (8 views: reference 9 already removed as a duplicate of 5) | none |
 | seriation, mask+colour: 1,2,8,9,5,4,3,6,7 | 1 (reference 8) |
 | seriation, mask only: 1,8,2,5,9,4,3,6,7 | 3 (references 5, 6, 8) |
 
