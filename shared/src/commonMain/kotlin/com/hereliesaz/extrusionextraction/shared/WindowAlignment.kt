@@ -102,14 +102,16 @@ class AlignedViews(val views:List<CameraView>,val kept:List<Int>,val skipped:Lis
  *
  * [infer] runs one four-view window over the given indices (into the ordered reference list) and returns cameras
  * whose images are those references. Windows advance two views at a time, as [viewWindows] does. When a window's
- * shared cameras disagree with the established frame, later views are tried in place of the new ones; if nothing
+ * shared cameras disagree with the established frame (DA3 estimates them jointly with the new views, so a different
+ * new pair can change the outcome), the next view is tried in place of the first new one; if nothing
  * aligns, the most recently accepted view (the likelier culprit, since it is now an anchor) is dropped when at least
- * four remain, otherwise the next pending view is dropped. Every drop is reported, numbered by [reference]
+ * four remain, otherwise the next pending view is dropped. Every drop is reported, numbered by [reference]; with
+ * [tolerant] false the first disagreement is rethrown unchanged (the strict behaviour)
  * (the caller's own numbering, e.g. the user's original order). Only views that serve as anchors
  * of a later window are cross-checked, so the last one or two views are validated by their own window alone.
  */
 fun alignWindows(count:Int,infer:(List<Int>)->List<CameraView>,checkpoint:()->Unit={},progress:(String)->Unit={},
-                 reference:(Int)->Int={ it+1 }):AlignedViews {
+                 reference:(Int)->Int={ it+1 },tolerant:Boolean=true):AlignedViews {
     require(count in VIEW_COUNT..MAX_REFERENCES)
     val expected=viewWindows(count).size
     var established=infer((0 until VIEW_COUNT).toList())
@@ -121,7 +123,7 @@ fun alignWindows(count:Int,infer:(List<Int>)->List<CameraView>,checkpoint:()->Un
     while(pending.isNotEmpty()) {
         checkpoint()
         var appended=false;var reason="camera poses disagree"
-        for(k in 0 until minOf(pending.size,3)) {
+        for(k in 0 until minOf(pending.size,2)) {
             val fresh=pending.drop(k).take(VIEW_COUNT-2)
             val anchorCount=VIEW_COUNT-fresh.size
             progress("Estimating depth and cameras: window ${window+1}/$expected")
@@ -133,7 +135,10 @@ fun alignWindows(count:Int,infer:(List<Int>)->List<CameraView>,checkpoint:()->Un
                 established=merged;kept.addAll(fresh);appended=true;window++
                 progress("Depth and cameras: $window/$expected windows complete")
                 break
-            } catch(e:IllegalArgumentException) { reason=e.message?.substringBefore(". ") ?: reason }
+            } catch(e:IllegalArgumentException) {
+                if(!tolerant) throw e
+                reason=e.message?.substringBefore(". ") ?: reason
+            }
         }
         if(appended) continue
         if(kept.size>VIEW_COUNT) {

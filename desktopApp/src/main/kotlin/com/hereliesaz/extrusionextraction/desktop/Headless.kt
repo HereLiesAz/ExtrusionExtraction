@@ -101,7 +101,7 @@ private suspend fun execute(plan:HeadlessPlan,acceleration:ReconstructionAcceler
         // Detail fallback always applies; viewpoint ordering only when references were not already ordered
         // by the user in the app (.eejob files carry an explicit order that is never overridden).
         val session=generateLocal(model,images,cells,mask,acceleration,::report,
-            ReconstructionOptions(autoOrder=!plan.orderedByUser,detailFallback=true))
+            ReconstructionOptions(autoOrder=!plan.orderedByUser,detailFallback=true,skipUnalignable=true))
         try {
             publish("unrigged.glb",session.base.glb)
             publishResult(RigMode.NONE,session.base)

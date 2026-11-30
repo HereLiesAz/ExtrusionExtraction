@@ -39,6 +39,30 @@ class AlignWindowsTest {
         for((v,i) in aligned.views.zip(aligned.kept)) assertContentEquals(truth(i),v.extrinsic,"view $i moved")
     }
 
+    /** A view that, whenever it is in a window (but not the first slot), pulls the second camera out of line.
+     * A uniform shift would be absorbed by the similarity alignment; a relative one is a real disagreement. */
+    private fun poisoning(imgs:List<ViewImage>,poison:Int,calls:MutableList<List<Int>>):(List<Int>)->List<CameraView> = { idx->
+        calls.add(idx)
+        val disturbed=poison in idx && idx.first()!=poison
+        idx.mapIndexed { slot,i->CameraView(imgs[i],FloatArray(IMAGE_SIZE*IMAGE_SIZE){6f},FloatArray(IMAGE_SIZE*IMAGE_SIZE){1f},k,
+            truth(i,if(disturbed && slot==1) 4f else 0f)) }
+    }
+
+    @Test fun aDifferentNewPairIsTriedWhenTheFirstNewViewDisturbsTheWindow() {
+        // DA3 estimates anchors jointly with the new views, so swapping the new pair can fix a disagreeing window.
+        val calls=mutableListOf<List<Int>>()
+        val aligned=alignWindows(9,poisoning(images(9),poison=4,calls=calls))
+        assertTrue(listOf(2,3,5,6) in calls,"the alternative window was never tried: $calls")
+        assertEquals(listOf(4),aligned.skipped.map { it.first })
+        assertEquals(listOf(0,1,2,3,5,6,7,8),aligned.kept)
+        for((v,i) in aligned.views.zip(aligned.kept)) assertContentEquals(truth(i),v.extrinsic,"view $i moved")
+    }
+
+    @Test fun strictModeRethrowsTheFirstDisagreementUnchanged() {
+        val e=assertFailsWith<IllegalArgumentException> { alignWindows(9,fake(images(9),bad=setOf(5)),tolerant=false) }
+        assertTrue(e.message!!.startsWith("Camera poses disagree across windows"),e.message)
+    }
+
     @Test fun skippedViewsAreNumberedInTheCallersOrder() {
         val log=mutableListOf<String>()
         alignWindows(9,fake(images(9),bad=setOf(5)),progress={log.add(it)},reference={ it+100 })
