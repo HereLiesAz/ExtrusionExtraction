@@ -189,6 +189,7 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     // Mesh detail steps down only for failures a different detail can avoid; see withDetailFallback.
     val (surface,mesh)=withDetailFallback(detailLadder(resolution,automation.detailFallback),progress) { cells,retry->
         progress("Fusing calibrated depth"+if(retry) " at $cells cells" else "")
+        // Outside the try below on purpose: fusion failures (e.g. no foreground depth) are input-level and never retried.
         val fused=fuse(views,cells) { context.ensureActive() }
         try {
             progress("Repairing and validating surface topology")
