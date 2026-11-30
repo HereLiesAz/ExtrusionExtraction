@@ -18,32 +18,29 @@ fun main(args: Array<String>) = runBlocking {
         println("EE_WORKER_READY")
         return@runBlocking
     }
-    val fromJob=args.firstOrNull()=="--job"
-    require(if(fromJob) args.size==4 else args.size in (5+VIEW_COUNT)..(5+MAX_REFERENCES)) {
-        "Usage: --job <model-dir> <new-output-dir> <eejob-file> OR <model-dir> <new-output-dir> <cells> <mask|no-mask> <none|template|learned|both> <ordered-images...>"
+    val plan=parseHeadlessArgs(args)
+    require(usableOutput(plan.output)) { "Choose a fresh or empty output directory." }
+    try { execute(plan,acceleration) }
+    catch(e:Throwable) {
+        // A run that produced nothing must not block rerunning the same command.
+        if(plan.output.isDirectory && plan.output.list().isNullOrEmpty()) plan.output.delete()
+        throw e
     }
-    val modelDir=File(args[if(fromJob)1 else 0]).absoluteFile
-    val output=File(args[if(fromJob)2 else 1]).absoluteFile
-    require(!output.exists()) { "Choose a fresh output directory." }
-    val job=if(fromJob) {
-        val file=File(args[3])
+}
+
+private suspend fun execute(plan:HeadlessPlan,acceleration:ReconstructionAcceleration) {
+    val modelDir=plan.modelDir
+    val output=plan.output
+    require(modelDir.isDirectory || modelDir.mkdirs()) { "Cannot create model directory: $modelDir" }
+    val job=if(plan.jobFile!=null) {
+        val file=plan.jobFile
         require(file.isFile && file.length() in 16L..MAX_COLAB_JOB_BYTES.toLong()) { "Invalid job file size." }
         // Bound the read even if an external writer changes the file after the size check.
         val bytes=file.inputStream().use{it.readNBytes(MAX_COLAB_JOB_BYTES+1)}
         decodeColabJob(bytes)
     } else {
-        val cells=args[2].toInt()
-        require(cells in 32..96) { "Mesh detail must be 32–96 cells per axis." }
-        val mask=when(args[3]) {
-            "mask" -> true
-            "no-mask" -> false
-            else -> error("Specify mask or no-mask.")
-        }
-        val rig=args[4]
-        require(rig in listOf("none","template","learned","both")) { "Unknown rig selection." }
-        val refs=args.drop(5).map{File(it).canonicalFile}
-        require(refs.distinct().size==refs.size && refs.all{it.isFile}) { "Provide distinct, ordered reference files." }
-        ColabJob(refs.map(::decodeReference),cells,mask,rig=="template" || rig=="both",rig=="learned" || rig=="both")
+        println("Output: $output")
+        ColabJob(plan.references.map(::decodeReference),plan.cells,plan.mask,plan.template,plan.learned)
     }
     // Fail early if the explicitly selected ONNX provider cannot execute a real graph.
     if(acceleration.onnx==OnnxDevice.CUDA) checkReconstructionRuntime(acceleration.onnx)
@@ -68,7 +65,7 @@ fun main(args: Array<String>) = runBlocking {
         if (foreground.isFile) installSegmentation(foreground.inputStream(), foreground)
         else downloadSegmentation(foreground, ::transfer)
     }
-    check(output.mkdirs()) { "Cannot create output directory." }
+    check(output.isDirectory || output.mkdirs()) { "Cannot create output directory." }
     /** Publish only complete GLBs; preserve previous exports if a later variant fails. */
     fun publish(name: String, bytes: ByteArray) {
         val temporary = Files.createTempFile(output.toPath(), "model-", ".part")
@@ -104,7 +101,7 @@ fun main(args: Array<String>) = runBlocking {
         // Detail fallback always applies; viewpoint ordering only when references were not already ordered
         // by the user in the app (.eejob files carry an explicit order that is never overridden).
         val session=generateLocal(model,images,cells,mask,acceleration,::report,
-            ReconstructionOptions(autoOrder=!fromJob,detailFallback=true))
+            ReconstructionOptions(autoOrder=!plan.orderedByUser,detailFallback=true))
         try {
             publish("unrigged.glb",session.base.glb)
             publishResult(RigMode.NONE,session.base)
