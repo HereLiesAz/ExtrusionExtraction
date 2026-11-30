@@ -94,3 +94,60 @@ fun appendWindow(established:List<CameraView>, start:Int, local:List<CameraView>
         CameraView(view.image,FloatArray(view.depth.size){view.depth[it]*scale},view.confidence,view.k,extrinsic)
     }
 }
+
+/** Views that survived window alignment, in order, with the original indices kept and those skipped (index, reason). */
+class AlignedViews(val views:List<CameraView>,val kept:List<Int>,val skipped:List<Pair<Int,String>>)
+
+/** Chain overlapping inference windows into one frame, without failing the whole run on one bad view.
+ *
+ * [infer] runs one four-view window over the given indices (into the ordered reference list) and returns cameras
+ * whose images are those references. Windows advance two views at a time, as [viewWindows] does. When a window's
+ * shared cameras disagree with the established frame (DA3 estimates them jointly with the new views, so a different
+ * new pair can change the outcome), the next view is tried in place of the first new one; if nothing
+ * aligns, the most recently accepted view (the likelier culprit, since it is now an anchor) is dropped when at least
+ * four remain, otherwise the next pending view is dropped. Every drop is reported, numbered by [reference]; with
+ * [tolerant] false the first disagreement is rethrown unchanged (the strict behaviour)
+ * (the caller's own numbering, e.g. the user's original order). Only views that serve as anchors
+ * of a later window are cross-checked, so the last one or two views are validated by their own window alone.
+ */
+fun alignWindows(count:Int,infer:(List<Int>)->List<CameraView>,checkpoint:()->Unit={},progress:(String)->Unit={},
+                 reference:(Int)->Int={ it+1 },tolerant:Boolean=true):AlignedViews {
+    require(count in VIEW_COUNT..MAX_REFERENCES)
+    val expected=viewWindows(count).size
+    var established=infer((0 until VIEW_COUNT).toList())
+    progress("Depth and cameras: 1/$expected windows complete")
+    val kept=(0 until VIEW_COUNT).toMutableList()
+    val pending=ArrayDeque((VIEW_COUNT until count).toList())
+    val skipped=mutableListOf<Pair<Int,String>>()
+    var window=1
+    while(pending.isNotEmpty()) {
+        checkpoint()
+        var appended=false;var reason="camera poses disagree"
+        for(k in 0 until minOf(pending.size,2)) {
+            val fresh=pending.drop(k).take(VIEW_COUNT-2)
+            val anchorCount=VIEW_COUNT-fresh.size
+            progress("Estimating depth and cameras: window ${window+1}/$expected")
+            try {
+                val merged=appendWindow(established,established.size-anchorCount,infer(kept.takeLast(anchorCount)+fresh))
+                repeat(k) { val dropped=pending.removeFirst();skipped.add(dropped to reason)
+                    progress("Skipping reference ${reference(dropped)}: its camera disagrees with the others ($reason)") }
+                repeat(fresh.size) { pending.removeFirst() }
+                established=merged;kept.addAll(fresh);appended=true;window++
+                progress("Depth and cameras: $window/$expected windows complete")
+                break
+            } catch(e:IllegalArgumentException) {
+                if(!tolerant) throw e
+                reason=e.message?.substringBefore(". ") ?: reason
+            }
+        }
+        if(appended) continue
+        if(kept.size>VIEW_COUNT) {
+            val dropped=kept.removeAt(kept.lastIndex);established=established.dropLast(1);skipped.add(dropped to reason)
+            progress("Skipping reference ${reference(dropped)}: it cannot be aligned with the later views ($reason)")
+        } else {
+            val dropped=pending.removeFirst();skipped.add(dropped to reason)
+            progress("Skipping reference ${reference(dropped)}: it cannot be aligned with the others ($reason)")
+        }
+    }
+    return AlignedViews(established,kept,skipped)
+}

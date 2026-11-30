@@ -111,19 +111,27 @@ internal fun downloadVerifiedGraph(source:String,onLength:(Long?)->Unit={},insta
     error("Too many model download redirects.")
 }
 
+/** The Android and desktop apps spare the user manual curation: references are ordered by estimated
+ * viewpoint (the first stays first), near-duplicate viewpoints are skipped, and mesh detail steps down
+ * when surface repair fails. Every adjustment is reported through the progress callback.
+ */
+val APP_RECONSTRUCTION_OPTIONS = ReconstructionOptions(autoOrder=true,detailFallback=true,skipUnalignable=true)
+
 /** Both platforms run identical local inference windows, alignment, fusion and skin export. */
 suspend fun generateLocal(model:File, images:List<ViewImage>, resolution:Int,
                           automaticMask:Boolean,
                           progress:(String)->Unit):ReconstructionSession =
-    generateLocal(model,images,resolution,automaticMask,ReconstructionAcceleration(),progress)
+    generateLocal(model,images,resolution,automaticMask,ReconstructionAcceleration(),progress,APP_RECONSTRUCTION_OPTIONS)
 
-/** Opt-in automation. Both default off so Android and desktop keep their explicit contracts.
+/** Opt-in automation; every flag defaults off, so a bare [ReconstructionOptions] keeps the strict, explicit behaviour.
  * [autoOrder] derives the reference order from estimated camera poses (the first reference stays first)
  * and skips references at the same viewpoint as an earlier one, logging each skip.
  * [detailFallback] steps mesh detail down by 16 cells (minimum 32) when surface repair or validation
  * fails, reporting each step; it never changes models, devices or inputs.
+ * [skipUnalignable] skips (and reports) a reference whose camera cannot be reconciled across inference windows,
+ * instead of failing the run. The apps and headless runs enable all three ([APP_RECONSTRUCTION_OPTIONS]).
  */
-data class ReconstructionOptions(val autoOrder:Boolean=false,val detailFallback:Boolean=false)
+data class ReconstructionOptions(val autoOrder:Boolean=false,val detailFallback:Boolean=false,val skipUnalignable:Boolean=false)
 
 /** Headless execution may select accelerators without changing the Android/desktop local contract. */
 suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,automaticMask:Boolean,
@@ -175,14 +183,9 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
             else images.indices.toList()
             val ordered=order.map { images[it] }
             val orderedMasked=order.map { masked[it] }
-            val windows=viewWindows(order.size)
-            for((windowIndex,window) in windows.withIndex()) {
-                context.ensureActive()
-                progress("Estimating depth and cameras: window ${windowIndex+1}/${windows.size}")
-                val local=infer(window.map { ordered[it] },window.map { orderedMasked[it] })
-                views=if(views.isEmpty()) local else appendWindow(views,window.first,local)
-                progress("Depth and cameras: ${windowIndex+1}/${windows.size} windows complete")
-            }
+            // A reference whose camera cannot be reconciled with the rest is skipped (and reported), not fatal.
+            views=alignWindows(order.size,{ indices -> infer(indices.map { ordered[it] },indices.map { orderedMasked[it] }) },
+                { context.ensureActive() },progress,{ position -> order[position]+1 },automation.skipUnalignable).views
         }
     }
     context.ensureActive()
