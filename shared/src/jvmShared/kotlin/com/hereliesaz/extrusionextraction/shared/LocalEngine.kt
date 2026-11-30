@@ -111,11 +111,17 @@ internal fun downloadVerifiedGraph(source:String,onLength:(Long?)->Unit={},insta
     error("Too many model download redirects.")
 }
 
+/** The Android and desktop apps spare the user manual curation: references are ordered by estimated
+ * viewpoint (the first stays first), near-duplicate viewpoints are skipped, and mesh detail steps down
+ * when surface repair fails. Every adjustment is reported through the progress callback.
+ */
+val APP_RECONSTRUCTION_OPTIONS = ReconstructionOptions(autoOrder=true,detailFallback=true)
+
 /** Both platforms run identical local inference windows, alignment, fusion and skin export. */
 suspend fun generateLocal(model:File, images:List<ViewImage>, resolution:Int,
                           automaticMask:Boolean,
                           progress:(String)->Unit):ReconstructionSession =
-    generateLocal(model,images,resolution,automaticMask,ReconstructionAcceleration(),progress)
+    generateLocal(model,images,resolution,automaticMask,ReconstructionAcceleration(),progress,APP_RECONSTRUCTION_OPTIONS)
 
 /** Opt-in automation. Both default off so Android and desktop keep their explicit contracts.
  * [autoOrder] derives the reference order from estimated camera poses (the first reference stays first)

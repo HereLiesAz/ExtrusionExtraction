@@ -553,17 +553,25 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                         }
                         if(!learnedReady && (session!=null || variants.isEmpty())) Text(if(nativeReady) "Install SkinTokens to apply the learned rig." else "SkinTokens requires a compatible native runtime.",style=MaterialTheme.typography.bodySmall)
                         val blocked=when {
-                            !installed -> "Install DA3 first."
                             images.size<VIEW_COUNT -> "Add at least $VIEW_COUNT reference images."
-                            automaticMask && !foregroundInstalled && !images.all(::hasForegroundMask) -> "Install U²-Net or disable automatic foreground segmentation."
                             else -> null
                         }
                         blocked?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                        // Missing models are fetched by Generate itself; say so, since DA3 is a large download.
+                        val needsMask=automaticMask && !images.all(::hasForegroundMask)
+                        val pending=listOfNotNull(if(!installed) "DA3 (about 413 MB)" else null,
+                            if(needsMask && !foregroundInstalled) "the foreground model" else null)
+                        if(blocked==null && pending.isNotEmpty())
+                            Text("Generate will first download "+pending.joinToString(" and ")+". Use Import under Models to supply files instead.",
+                                style=MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Button(enabled=!busy && blocked==null,onClick={
                                 val refs=images.toList();val voxels=resolution.toInt();val isolate=automaticMask
-                                runModelOperation("3D reconstruction") { report ->
-                                    val result=generate(refs,voxels,isolate,report)
+                                runModelOperation("3D reconstruction") { stage ->
+                                    if(!installed) download(report)
+                                    if(isolate && !foregroundInstalled && !refs.all(::hasForegroundMask))
+                                        downloadForeground(report)
+                                    val result=generate(refs,voxels,isolate,stage)
                                     session=result;variants=mapOf(RigMode.NONE to result.base)
                                     activeVariant=RigMode.NONE;showMesh=true
                                 }
