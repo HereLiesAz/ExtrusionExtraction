@@ -156,7 +156,8 @@ internal suspend fun reconstructInWorker(model:File,images:List<ViewImage>,resol
             val base=running.await(0){report(it.label)}
             val result=readWorkerModel(base)
             base.delete()
-            ReconstructionSession(result,{mode,progress->running.variant(mode,progress)},running::close)
+            val notes=File(folder,"notes").takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }.orEmpty()
+            ReconstructionSession(result,{mode,progress->running.variant(mode,progress)},running::close,notes)
         }
     } catch(error:Throwable) {
         if(worker!=null) worker?.close() else dir?.deleteRecursively()
@@ -196,6 +197,7 @@ internal fun runDesktopWorker(args:List<String>)=runBlocking {
                 stage("Opening reconstruction models")
                 val refs=readWorkerReferences(File(dir,"references"))
                 val session=generateLocal(model,refs.images,refs.resolution,refs.mask,::stage)
+                File(dir,"notes").writeText(session.notes.joinToString("\n"))
                 writeWorkerModel(File(dir,"result-0"),session.base)
                 var id=1
                 while(true) {
