@@ -99,3 +99,21 @@ control: my Python re-implementation of the chain tracks the Kotlin one (0.52 vs
 The inconsistency is a property of the DA3 estimates for this subject, not of how windows are chained. Not changed.
 Limits: one subject, 8 views (a chain of two hops). A 24-view set chains about ten hops, so its accumulated error, and any advantage of a
 one-hop layout such as the star, would be larger than measured here; the star was not better at 8 views, and nothing here tests 24.
+
+## Appearance seriation for view order (evaluated, not shipped)
+
+Question: can view order be found without DA3 azimuth, from appearance alone (alpha-bbox crop on a fixed canvas, mask + colour L1 distance,
+shortest Hamiltonian path from the first reference)? The order is permutation-stable (identical under four input shuffles), unlike the
+azimuth order, but it moves with the descriptor weights, and a photo-consistency check (rotate each view about the subject axis, score
+against the others) gave no usable signal (colour difference 0.11-0.20 across all rotations).
+
+Run through the real pipeline, nine-image capture (the control row has 8 views, the seriation rows all 9), 64 cells, explicit order (no automatic ordering):
+
+| order | views dropped as unalignable |
+|---|---|
+| current automatic order 1,8,5,4,2,7,3,6 (8 views: reference 9 already removed as a duplicate of 5) | none |
+| seriation, mask+colour: 1,2,8,9,5,4,3,6,7 | 1 (reference 8) |
+| seriation, mask only: 1,8,2,5,9,4,3,6,7 | 3 (references 5, 6, 8) |
+
+Result: appearance-only ordering is worse than the DA3-azimuth order for window chaining. Not changed.
+Limits: one subject; the blank-box back views are near-identical in appearance, which is exactly where appearance is weakest.
