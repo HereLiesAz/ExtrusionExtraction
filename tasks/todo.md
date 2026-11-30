@@ -38,3 +38,11 @@ bcprov-1.77, guava-32.0.1, protobuf-3.22.3, commons-compress-1.21, jdom2-2.0.6. 
 Android showed the full-bleed square as a small image on a white circle (legacy icon adaptation). Added an adaptive icon
 (`mipmap-anydpi-v26/ic_launcher.xml`, artwork as the background layer) so the launcher mask is filled edge to edge.
 minSdk is 28, so every supported device uses it; the legacy PNGs remain as fallbacks. Desktop icons unchanged.
+
+## Issue #31: central "GitHub Pages Deploy" build failing
+
+Reproduced locally with `./gradlew -p webApp jsBrowserDistribution`. Two causes, both fixed:
+1. `webApp/settings.gradle.kts` used `FAIL_ON_PROJECT_REPOS`, which rejects the Node.js/Yarn download repositories Kotlin/JS adds to the project
+   ("repository 'Distributions at https://nodejs.org/dist' was added by unknown code"). Now `PREFER_SETTINGS` with the same two ivy repositories declared in settings.
+2. `ViewOrdering.kt` (commonMain, compiled for JS) used JVM-only `Math.round`/`Math.toDegrees` since PR #32. Now `kotlin.math`.
+Regression test: `scripts/test_common_main_portable.py` rejects JVM-only APIs in commonMain. Not verified here: the central workflow itself (log unreadable from this session).

@@ -3,6 +3,7 @@ package com.hereliesaz.extrusionextraction.shared
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /** Optical center, viewing direction and image-down direction in one world frame. */
 class ViewPose(val center:Vec3,val forward:Vec3,val down:Vec3)
@@ -80,6 +81,9 @@ const val DUPLICATE_VIEW_DEGREES = 10.0
  * (skipped view, kept view at the same viewpoint). Indices refer to the original input list. */
 class ViewPlan(val order:List<Int>,val skipped:List<Pair<Int,Int>>)
 
+/** Whole degrees; kotlin.math only, since this file is compiled for Kotlin/JS too. */
+private fun degrees(radians:Double):Long = (radians*180/PI).roundToLong()
+
 private fun separation(a:Double,b:Double):Double {
     val d=abs(a-b)%(2*PI)
     return minOf(d,2*PI-d)
@@ -126,9 +130,9 @@ fun estimateViewOrder(images:List<ViewImage>,masked:List<ViewImage>,
         for((i,view) in group.withIndex()) angle[view]=azimuth[i+1]
     }
     // Azimuths are logged so unreliable references (e.g. blank backs DA3 cannot tell from fronts) are visible.
-    for(view in others) progress("Reference ${view+1}: azimuth ${Math.round(Math.toDegrees(angle[view]))}°")
+    for(view in others) progress("Reference ${view+1}: azimuth ${degrees(angle[view])}°")
     val plan=planViews(angle.toList())
-    for((view,kept) in plan.skipped) progress("Skipping reference ${view+1}: same viewpoint as reference ${kept+1} (${Math.round(Math.toDegrees(separation(angle[view],angle[kept])))}°)")
+    for((view,kept) in plan.skipped) progress("Skipping reference ${view+1}: same viewpoint as reference ${kept+1} (${degrees(separation(angle[view],angle[kept]))}°)")
     progress("Viewpoint order: "+plan.order.joinToString(", ") { (it+1).toString() })
     return plan
 }
