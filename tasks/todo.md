@@ -93,7 +93,9 @@ within 8 px of another view's silhouette) and silhouette IoU / largest-component
 | joint least squares over all shared views (soft-L1 / Huber / linear) | 0.23-0.25 | 0.27 | 50-57 | 0.60-0.94 |
 | star, every window shares two anchors with the first (4 anchor pairs) | 0.25-0.30 | 0.34-0.44 | 10-54 | 0.57-0.63 |
 
-Result: nothing beat the current chain. More windows and more hops made it worse (each hop adds roughly 10% scale and a few degrees
-of rotation noise, and the noise is not independent between windows, so averaging does not cancel it). The inconsistency is a property of the DA3
-estimates for this subject, not of how windows are chained. Not changed. Caveats: one subject, 8 views; the chain accumulates error per hop, so
-24-view sets may behave differently, which these data cannot show.
+Result: nothing beat the current chain. More windows and more hops made it worse: each hop adds roughly 10% scale and a few degrees of
+rotation error, and that error is correlated between windows, so averaging more windows does not cancel it. The "chain, own formulas" row is a
+control: my Python re-implementation of the chain tracks the Kotlin one (0.52 vs 0.59), so the comparison rows are measured the same way.
+The inconsistency is a property of the DA3 estimates for this subject, not of how windows are chained. Not changed.
+Limits: one subject, 8 views (a chain of two hops). A 24-view set chains about ten hops, so its accumulated error, and any advantage of a
+one-hop layout such as the star, would be larger than measured here; the star was not better at 8 views, and nothing here tests 24.
