@@ -73,3 +73,6 @@ Window alignment (`alignWindows`): one reference whose DA3 pose cannot be reconc
 ("Camera poses disagree across windows. Reorder or replace overlapping views."). Later views are tried in place of the new ones,
 then the latest accepted view or the next pending one is skipped and reported in the caller's numbering. The shuffled capture that
 used to abort now completes (using as few as four views). Limitation: only views that become anchors of a later window are cross-checked.
+
+Adjustment summary: `AdjustmentLog` collects skipped/reordered references and lower mesh detail from the engine's progress messages into
+`ReconstructionSession.notes` (the desktop worker passes them to the UI through a `notes` file); the result card lists them and headless runs print them.

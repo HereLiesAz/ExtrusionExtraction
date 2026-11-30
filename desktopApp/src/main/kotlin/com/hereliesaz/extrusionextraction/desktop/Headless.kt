@@ -103,6 +103,7 @@ private suspend fun execute(plan:HeadlessPlan,acceleration:ReconstructionAcceler
         val session=generateLocal(model,images,cells,mask,acceleration,::report,
             ReconstructionOptions(autoOrder=!plan.orderedByUser,detailFallback=true,skipUnalignable=true))
         try {
+            report(if(session.notes.isEmpty()) "No adjustments were needed." else "Adjustments made:\n"+session.notes.joinToString("\n") { "  • "+it })
             publish("unrigged.glb",session.base.glb)
             publishResult(RigMode.NONE,session.base)
             runRigVariants(modes) { mode->

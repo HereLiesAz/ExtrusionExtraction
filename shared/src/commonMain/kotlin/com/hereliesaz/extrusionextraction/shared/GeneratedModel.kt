@@ -8,7 +8,9 @@ class GeneratedModel(val mesh:Mesh,val rig:Rig?,val atlas:TextureAtlas?,val glb:
 
 /** A validated reconstruction can produce alternate rig variants without another depth pass.
  * [close] releases the platform session when the inputs change or the workspace closes.
+ * [notes] lists the adjustments made on the user's behalf (skipped or reordered references, lower mesh detail).
  */
 class ReconstructionSession(val base:GeneratedModel,
                             val createVariant:suspend (RigMode,(String)->Unit)->GeneratedModel,
-                            val close:()->Unit={})
+                            val close:()->Unit={},
+                            val notes:List<String> = emptyList())

@@ -210,6 +210,8 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                 Text(status,style=MaterialTheme.typography.bodyMedium)
                 Text(generationResult,color=if(generationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     style=MaterialTheme.typography.bodyMedium)
+                // Adjustments made on the user's behalf stay visible after the status line moves on.
+                session?.notes?.forEach { Text("• "+it,style=MaterialTheme.typography.bodySmall) }
                 model?.let { Text("${it.mesh.vertices.size} vertices · ${it.mesh.indices.size/3} triangles · ${it.rig?.joints?.size ?: 0} joints · GLB ready",
                     style=MaterialTheme.typography.labelMedium) }
                 if(busy) {

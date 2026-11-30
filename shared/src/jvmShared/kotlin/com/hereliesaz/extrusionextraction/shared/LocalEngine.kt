@@ -136,9 +136,11 @@ data class ReconstructionOptions(val autoOrder:Boolean=false,val detailFallback:
 /** Headless execution may select accelerators without changing the Android/desktop local contract. */
 suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,automaticMask:Boolean,
                           acceleration:ReconstructionAcceleration,
-                          progress:(String)->Unit,
+                          reportProgress:(String)->Unit,
                           automation:ReconstructionOptions=ReconstructionOptions()):ReconstructionSession = withContext(Dispatchers.Default) {
     require(model.isFile) { "Import the DA3 four-view model first." }
+    val adjustments=AdjustmentLog()
+    val progress=adjustments.wrap(reportProgress)
     viewWindows(images.size) // validates the reference count before any model work
     val context=currentCoroutineContext()
     // Keep original RGB for DA3 pose estimation; use the learned alpha only for geometry.
@@ -262,7 +264,7 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     GeneratedModel(finalMesh,finalRig,atlas,writeGlb(finalMesh,finalRig,atlas))
         }
     }
-    ReconstructionSession(buildVariant(RigMode.NONE,progress),buildVariant)
+    ReconstructionSession(buildVariant(RigMode.NONE,progress),buildVariant,notes=adjustments.notes)
 }
 
 /** Execute a real small ONNX graph without acquiring model weights. */
