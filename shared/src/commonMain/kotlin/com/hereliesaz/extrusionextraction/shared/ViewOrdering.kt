@@ -125,6 +125,8 @@ fun estimateViewOrder(images:List<ViewImage>,masked:List<ViewImage>,
         val azimuth=viewAzimuths(infer(window.map { images[it] },window.map { masked[it] }).map(::viewPose))
         for((i,view) in group.withIndex()) angle[view]=azimuth[i+1]
     }
+    // Azimuths are logged so unreliable references (e.g. blank backs DA3 cannot tell from fronts) are visible.
+    for(view in others) progress("Reference ${view+1}: azimuth ${Math.round(Math.toDegrees(angle[view]))}°")
     val plan=planViews(angle.toList())
     for((view,kept) in plan.skipped) progress("Skipping reference ${view+1}: same viewpoint as reference ${kept+1} (${Math.round(Math.toDegrees(separation(angle[view],angle[kept])))}°)")
     progress("Viewpoint order: "+plan.order.joinToString(", ") { (it+1).toString() })
