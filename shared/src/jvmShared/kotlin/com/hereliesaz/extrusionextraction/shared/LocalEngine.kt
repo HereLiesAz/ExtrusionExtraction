@@ -181,14 +181,9 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
             else images.indices.toList()
             val ordered=order.map { images[it] }
             val orderedMasked=order.map { masked[it] }
-            val windows=viewWindows(order.size)
-            for((windowIndex,window) in windows.withIndex()) {
-                context.ensureActive()
-                progress("Estimating depth and cameras: window ${windowIndex+1}/${windows.size}")
-                val local=infer(window.map { ordered[it] },window.map { orderedMasked[it] })
-                views=if(views.isEmpty()) local else appendWindow(views,window.first,local)
-                progress("Depth and cameras: ${windowIndex+1}/${windows.size} windows complete")
-            }
+            // A reference whose camera cannot be reconciled with the rest is skipped (and reported), not fatal.
+            views=alignWindows(order.size,{ indices -> infer(indices.map { ordered[it] },indices.map { orderedMasked[it] }) },
+                { context.ensureActive() },progress,{ position -> order[position]+1 }).views
         }
     }
     context.ensureActive()

@@ -1,0 +1,62 @@
+package com.hereliesaz.extrusionextraction.shared
+
+import kotlin.test.*
+
+/** Window chaining with a stand-in for inference: cameras at x=i looking down +Z, every window in the same frame. */
+class AlignWindowsTest {
+    private val k=floatArrayOf(100f,0f,252f,0f,100f,252f,0f,0f,1f)
+    private fun images(n:Int)=List(n){ViewImage("view $it",IntArray(IMAGE_SIZE*IMAGE_SIZE){-1})}
+    private fun truth(i:Int,xShift:Float=0f)=floatArrayOf(1f,0f,0f,-i.toFloat()+xShift,0f,1f,0f,0f,0f,0f,1f,0f)
+
+    /** [bad] views get a camera that differs on every call, as a view DA3 cannot place does. */
+    private fun fake(imgs:List<ViewImage>,bad:Set<Int> = emptySet(),calls:MutableList<List<Int>> = mutableListOf()):(List<Int>)->List<CameraView> {
+        var n=0
+        return { idx->
+            calls.add(idx);n++
+            idx.map { i->CameraView(imgs[i],FloatArray(IMAGE_SIZE*IMAGE_SIZE){6f},FloatArray(IMAGE_SIZE*IMAGE_SIZE){1f},k,
+                truth(i,if(i in bad) 3f*n else 0f)) }
+        }
+    }
+
+    @Test fun consistentWindowsKeepEveryViewAndUseTheDocumentedWindows() {
+        val imgs=images(9);val calls=mutableListOf<List<Int>>()
+        val aligned=alignWindows(9,fake(imgs,calls=calls))
+        assertEquals((0 until 9).toList(),aligned.kept)
+        assertTrue(aligned.skipped.isEmpty())
+        assertEquals(listOf(listOf(0,1,2,3),listOf(2,3,4,5),listOf(4,5,6,7),listOf(5,6,7,8)),calls)
+        for((i,v) in aligned.views.withIndex()) assertContentEquals(truth(i),v.extrinsic,"view $i moved")
+    }
+
+    @Test fun anInconsistentViewIsSkippedNotFatal() {
+        val imgs=images(9);val log=mutableListOf<String>()
+        // View 5 is accepted as a new view, then fails as an anchor of the next window.
+        val aligned=alignWindows(9,fake(imgs,bad=setOf(5)),progress={log.add(it)})
+        assertFalse(5 in aligned.kept,"kept ${aligned.kept}")
+        assertEquals(listOf(5),aligned.skipped.map { it.first })
+        assertEquals(aligned.kept.size,aligned.views.size)
+        assertTrue(log.any { it.startsWith("Skipping reference 6") },log.toString())
+        // The remaining cameras are still in the right place.
+        for((v,i) in aligned.views.zip(aligned.kept)) assertContentEquals(truth(i),v.extrinsic,"view $i moved")
+    }
+
+    @Test fun skippedViewsAreNumberedInTheCallersOrder() {
+        val log=mutableListOf<String>()
+        alignWindows(9,fake(images(9),bad=setOf(5)),progress={log.add(it)},reference={ it+100 })
+        assertTrue(log.any { it.startsWith("Skipping reference 105") },log.toString())
+    }
+
+    @Test fun neverDropsBelowOneWindowAndAlwaysTerminates() {
+        val imgs=images(6)
+        val aligned=alignWindows(6,fake(imgs,bad=setOf(1,2,3,4,5)))
+        assertTrue(aligned.kept.size>=VIEW_COUNT)
+        assertEquals(aligned.kept.size,aligned.views.size)
+        assertEquals(6,aligned.kept.size+aligned.skipped.size)
+    }
+
+    @Test fun fourViewsNeedOneWindowOnly() {
+        val calls=mutableListOf<List<Int>>()
+        val aligned=alignWindows(4,fake(images(4),calls=calls))
+        assertEquals(listOf(listOf(0,1,2,3)),calls)
+        assertEquals(4,aligned.views.size)
+    }
+}

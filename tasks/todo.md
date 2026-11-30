@@ -68,3 +68,8 @@ and Generate downloads a missing DA3 / foreground model itself (with a visible n
 Verified: tests, `:desktopApp:compileKotlin`, `:androidApp:assembleDebug`. Not verified: the Compose UI on a device or window.
 Leave-one-out held-out silhouette IoU was evaluated as an automatic view-rejection signal and rejected: thin side views score low
 by construction, front views looked like outliers, and the ranking does not track pose reliability.
+
+Window alignment (`alignWindows`): one reference whose DA3 pose cannot be reconciled with the others no longer aborts the run
+("Camera poses disagree across windows. Reorder or replace overlapping views."). Later views are tried in place of the new ones,
+then the latest accepted view or the next pending one is skipped and reported in the caller's numbering. The shuffled capture that
+used to abort now completes (using as few as four views). Limitation: only views that become anchors of a later window are cross-checked.
