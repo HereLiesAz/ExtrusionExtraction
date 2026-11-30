@@ -186,32 +186,21 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
         }
     }
     context.ensureActive()
-    // Detail ladder: requested cells, then 16 fewer at a time down to 32, only when fallback is enabled.
-    val ladder=listOf(resolution)+if(automation.detailFallback) generateSequence(resolution-16) { it-16 }.takeWhile { it>=32 }.toList() else emptyList()
-    var attempt=0
-    var built:Pair<ReconstructedSurface,Mesh>?=null
-    val failures=mutableListOf<String>()
-    while(built==null) {
-        val cells=ladder[attempt]
+    // Mesh detail steps down only for failures a different detail can avoid; see withDetailFallback.
+    val (surface,mesh)=withDetailFallback(detailLadder(resolution,automation.detailFallback),progress) { cells,retry->
+        progress("Fusing calibrated depth"+if(retry) " at $cells cells" else "")
+        // Outside the try below on purpose: fusion failures (e.g. no foreground depth) are input-level and never retried.
+        val fused=fuse(views,cells) { context.ensureActive() }
         try {
-            progress("Fusing calibrated depth"+if(attempt>0) " at $cells cells" else "")
-            val fused=fuse(views,cells) { context.ensureActive() }
             progress("Repairing and validating surface topology")
             val repaired=repairMesh(fused.mesh) { context.ensureActive() }
             progress("Checking geometric intersections")
             val collision=firstNonAdjacentIntersection(repaired) { context.ensureActive() }
             require(collision==null) { "Intersecting non-adjacent faces: "+collision+". Improve reference coverage." }
-            built=fused to repaired
-        } catch(e:IllegalArgumentException) {
-            failures.add("$cells cells: ${e.message}")
-            if(attempt+1>=ladder.size) throw if(failures.size==1) e else IllegalArgumentException(
-                "Surface failed at every mesh detail tried (${failures.joinToString("; ")}).",e)
-            progress("Mesh detail $cells failed (${e.message}); retrying at ${ladder[attempt+1]} cells")
-            attempt++
-        }
+            fused to repaired
+        } catch(e:DetailDependentFailure) { throw e
+        } catch(e:IllegalArgumentException) { throw DetailDependentFailure(e.message ?: "surface validation failed",e) }
     }
-    val surface=built.first
-    val mesh=built.second
     val calibratedViews=views
     val buildVariant:suspend (RigMode,(String)->Unit)->GeneratedModel={ rig, progress ->
         withContext(Dispatchers.Default) {
