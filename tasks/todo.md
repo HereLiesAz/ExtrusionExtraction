@@ -28,3 +28,7 @@ transitive build-tool dependencies (netty, bouncycastle, guava, protobuf, jose4j
 `buildscript` constraints in the root `build.gradle.kts` raise them to fixed releases. Remaining: kotlin-gradle-plugin
 2.1.21 (fixed only in 2.4.20-Beta1; not upgraded). Revisit the constraints when AGP is upgraded.
 Verified: `:androidApp:assembleDebug` and `:shared:desktopTest` (98 tests) pass; headless tests pass.
+
+Proof the constraints reach the plugin class loader (not just `buildEnvironment`): `scripts/plugin-classpath-probe.init.gradle.kts`
+prints the jar the loaded Android Gradle Plugin resolves each class from. Without the constraints: netty-codec-http2-4.1.93,
+bcprov-1.77, guava-32.0.1, protobuf-3.22.3, commons-compress-1.21, jdom2-2.0.6. With them: 4.1.137, 1.85, 33.7.2, 3.25.5, 1.26.0, 2.0.6.1, commons-lang3 3.18.0.
