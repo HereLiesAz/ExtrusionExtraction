@@ -151,22 +151,6 @@ internal fun fillEnclosedCavities(field: FloatArray, n: Int, checkpoint: () -> U
 /** Components with fewer faces than this fraction of the largest are fusion dust, not parts. */
 internal const val FUSION_MIN_FRAGMENT_FRACTION = .01f
 
-/** Share of the faces that belong to the largest connected piece of the surface (1 = one body).
- * Views whose calibration contradicts the rest typically leave a second, detached copy of a body part.
- */
-internal fun largestPieceShare(vertexCount:Int,triangles:IntArray):Float {
-    if(triangles.isEmpty()) return 0f
-    val parent=IntArray(vertexCount){it}
-    fun find(a:Int):Int { var x=a;while(parent[x]!=x) { parent[x]=parent[parent[x]];x=parent[x] };return x }
-    for(f in 0 until triangles.size/3) {
-        val a=find(triangles[f*3]);val b=find(triangles[f*3+1]);val c=find(triangles[f*3+2])
-        parent[b]=a;parent[find(c)]=a
-    }
-    val faces=HashMap<Int,Int>()
-    for(f in 0 until triangles.size/3) { val root=find(triangles[f*3]);faces[root]=(faces[root] ?: 0)+1 }
-    return faces.values.max().toFloat()/(triangles.size/3)
-}
-
 /** Drop floating dust left by noisy calibration and renumber the surviving vertices.
  * Returns the vertex indices kept (old index per new vertex) and the remapped triangles.
  */
@@ -299,7 +283,6 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit =
         }
     }
     require(triangles.isNotEmpty()) { "No surface recovered. Use overlapping, isolated reference views." }
-    val piece=largestPieceShare(vertices.size,triangles.toIntArray())
     val (keptVertices,keptTriangles)=dropFloatingFragments(vertices.size,triangles.toIntArray())
     val solid=keptVertices.map { vertices[it] }; val solidColors=keptVertices.map { colors[it] }
     val minY=solid.minOf { it.y }; val height=solid.maxOf { it.y }-minY
@@ -308,5 +291,5 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit =
     val midZ=(solid.minOf { it.z }+solid.maxOf { it.z })/2
     val offset=Vec3(midX,minY,midZ)
     val mesh=Mesh(solid.map { (it-offset)*(1f/height) },solidColors,keptTriangles)
-    return ReconstructedSurface(mesh,ReconstructionFrame(views.first(),offset,height,spacing),piece)
+    return ReconstructedSurface(mesh,ReconstructionFrame(views.first(),offset,height,spacing))
 }

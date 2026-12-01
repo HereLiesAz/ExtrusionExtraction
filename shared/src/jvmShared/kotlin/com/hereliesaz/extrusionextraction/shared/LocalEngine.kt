@@ -131,8 +131,7 @@ suspend fun generateLocal(model:File, images:List<ViewImage>, resolution:Int,
  * [skipUnalignable] skips (and reports) a reference whose camera cannot be reconciled across inference windows,
  * instead of failing the run. The apps and headless runs enable all three ([APP_RECONSTRUCTION_OPTIONS]).
  */
-data class ReconstructionOptions(val autoOrder:Boolean=false,val detailFallback:Boolean=false,val skipUnalignable:Boolean=false,
-                                 val pruneInconsistent:Boolean=false)
+data class ReconstructionOptions(val autoOrder:Boolean=false,val detailFallback:Boolean=false,val skipUnalignable:Boolean=false)
 
 /** Headless execution may select accelerators without changing the Android/desktop local contract. */
 suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,automaticMask:Boolean,
@@ -189,16 +188,6 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
             // A reference whose camera cannot be reconciled with the rest is skipped (and reported), not fatal.
             views=alignWindows(order.size,{ indices -> infer(indices.map { ordered[it] },indices.map { orderedMasked[it] }) },
                 { context.ensureActive() },progress,{ position -> order[position]+1 },automation.skipUnalignable).views
-            if(automation.pruneInconsistent) {
-                progress("Checking that the views agree")
-                val pruned=pruneInconsistentViews(views,{ context.ensureActive() },{ i,n -> progress("Checking that the views agree: $i/$n") })
-                for(d in pruned.dropped) {
-                    val position=orderedMasked.indexOfFirst { it===d.view.image }
-                    val number=if(position>=0) order[position]+1 else 0
-                    progress("Skipping reference $number: the surface falls apart with it (largest piece ${percent(d.before)}, ${percent(d.after)} without it)")
-                }
-                views=pruned.views
-            }
         }
     }
     context.ensureActive()
