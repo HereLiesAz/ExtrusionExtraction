@@ -132,8 +132,8 @@ Stability = mean pairwise Jaccard overlap of the undirected neighbour pairs of t
 | 3 rounds, companion-novelty grouping | 0.40 / 0.17 | 3, 0, 0 |
 
 The first attempt had a bug: a stride and its mirror give identical window groups, so duplicated estimates outvoted the rest
-(fixed by building groups from the least-shared companions; unit tests cover it). With the fix, three of four inputs produced
+(fixed by building groups from the least-shared companions; the fix and its unit tests were in commits `febaf0a` and `50ca96b`, then reverted in `a247064`, so they live in this PR's history, not in main). With the fix, three of four inputs produced
 exactly the single-window order, and the fourth changed without improving. The individual estimates do disagree
 (for example one view measured at 210, 193 and 146 degrees), but outvoting the outliers did not change the final order or the
-number of unalignable views, at three times the DA3 cost of the ordering step. Not changed.
+number of unalignable views, at three times the number of DA3 windows in the ordering step (9 instead of 3 for nine views; by construction, not timed). Not changed.
 Limits: one subject; the nine views contain five near-identical blank-box views, which is where DA3 itself is unreliable.
