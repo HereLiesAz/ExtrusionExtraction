@@ -117,3 +117,23 @@ Run through the real pipeline, nine-image capture (the control row has 8 views, 
 
 Result: appearance-only ordering is worse than the DA3-azimuth order for window chaining. Not changed.
 Limits: one subject; the blank-box back views are near-identical in appearance, which is exactly where appearance is weakest.
+
+## Multi-round azimuth consensus for view order (evaluated, not shipped)
+
+Question: does measuring each view's azimuth in several windows with different companions and taking the circular medoid
+(then the mean of estimates within 30 degrees) make the automatic order more stable than the single-window estimate?
+Nine-image capture, four input orders (original and three shuffles, first image fixed), 64 cells, rig none.
+Stability = mean pairwise Jaccard overlap of the undirected neighbour pairs of the resulting order across the four inputs.
+
+| estimate | stability (mean / min) | views dropped as unalignable (shuffles 1, 2, 3) |
+|---|---|---|
+| single window (current) | 0.46 / 0.27 | 3, 0, 0 |
+| 3 rounds, fixed strides (first attempt) | 0.33 / 0.18 | 4, 3, 0 |
+| 3 rounds, companion-novelty grouping | 0.40 / 0.17 | 3, 0, 0 |
+
+The first attempt had a bug: a stride and its mirror give identical window groups, so duplicated estimates outvoted the rest
+(fixed by building groups from the least-shared companions; the fix and its unit tests were in commits `febaf0a` and `50ca96b`, then reverted in `a247064`, so they live in this PR's history, not in main). With the fix, three of four inputs produced
+exactly the single-window order, and the fourth changed without improving. The individual estimates do disagree
+(for example one view measured at 210, 193 and 146 degrees), but outvoting the outliers did not change the final order or the
+number of unalignable views, at three times the number of DA3 windows in the ordering step (9 instead of 3 for nine views; by construction, not timed). Not changed.
+Limits: one subject; the nine views contain five near-identical blank-box views, which is where DA3 itself is unreliable.
