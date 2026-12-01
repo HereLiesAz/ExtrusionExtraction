@@ -122,11 +122,19 @@ class ViewOrderingTest {
         assertEquals(77.0,deg(consensusAzimuth(listOf(77.0*PI/180))),1e-6)
     }
 
-    @Test fun roundsLayViewsOutDifferentlyAndKeepEveryViewOnce() {
-        for(count in 3..11) for(round in 0..2) assertEquals((0 until count).toList(),roundLayout(count,round).sorted(),"count=$count round=$round")
-        val first=roundLayout(7,0).chunked(3);val second=roundLayout(7,1).chunked(3)
-        // No view keeps the same companions it had in round 0 (7 is prime, so strides 1 and 2 differ).
-        for(v in 0 until 7) assertNotEquals(first.first { v in it }.toSet(),second.first { v in it }.toSet())
+    @Test fun everyRoundCoversEveryViewOnceWithFreshCompanions() {
+        for(count in 3..11) {
+            val others=(1..count).toList()
+            val rounds=roundGroups(others,3)
+            for(round in rounds) assertEquals(others,round.flatten().sorted(),"count=$count")
+        }
+        // 7 views, 3 rounds: no full group repeats, and no pair of views shares a window more than twice
+        // (a perfect schedule does not exist for every size; the fixed stride layout repeated whole groups).
+        val rounds=roundGroups((1..7).toList(),3)
+        val groups=rounds.flatten().filter { it.size==VIEW_COUNT-1 }.map { it.toSet() }
+        assertEquals(groups.size,groups.distinct().size)
+        val pairs=rounds.flatten().flatMap { g->g.flatMap { a->g.filter { it>a }.map { b->a to b } } }
+        assertTrue(pairs.groupingBy { it }.eachCount().values.all { it<=2 },"$rounds")
     }
 
     @Test fun repeatedRoundsOutvoteOneWindowThatMisplacesAView() {

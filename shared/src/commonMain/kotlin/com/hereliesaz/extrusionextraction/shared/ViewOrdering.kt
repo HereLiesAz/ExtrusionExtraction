@@ -127,13 +127,30 @@ fun consensusAzimuth(estimates:List<Double>):Double {
 
 private const val AGREEMENT_DEGREES = 30.0
 
-/** Order in which round [round] lays the other views out before grouping them into windows. Different
- * rounds use different strides so every view meets different companions in each round. */
-internal fun roundLayout(count:Int,round:Int):List<Int> {
-    fun gcd(a:Int,b:Int):Int = if(b==0) a else gcd(b,a%b)
-    val steps=(1 until maxOf(count,2)).filter { gcd(it,count)==1 }
-    val step=if(steps.isEmpty()) 1 else steps[round%steps.size]
-    return List(count) { (it*step)%count }
+/** Window groups for [rounds] measurement rounds. Each group is built greedily from the views that have
+ * shared a window with its members least often, so a view meets new companions in every round.
+ * (Fixed strides were tried first: a stride and its mirror produce the same groups, which let duplicated
+ * estimates outvote the rest.)
+ */
+internal fun roundGroups(others:List<Int>,rounds:Int,size:Int=VIEW_COUNT-1):List<List<List<Int>>> {
+    val together=HashMap<Pair<Int,Int>,Int>()
+    fun seen(a:Int,b:Int)=together[minOf(a,b) to maxOf(a,b)]?:0
+    return List(rounds) {
+        val left=others.toMutableList();val groups=mutableListOf<List<Int>>()
+        while(left.isNotEmpty()) {
+            val group=mutableListOf(left.removeAt(0))
+            while(group.size<size && left.isNotEmpty()) {
+                val next=left.minBy { c->group.sumOf { seen(it,c) } }
+                left.remove(next);group.add(next)
+            }
+            for(i in group.indices) for(j in i+1 until group.size) {
+                val key=minOf(group[i],group[j]) to maxOf(group[i],group[j])
+                together[key]=(together[key]?:0)+1
+            }
+            groups.add(group)
+        }
+        groups
+    }
 }
 
 /** Estimate a viewpoint order, and skip duplicate viewpoints, from DA3 poses without user input.
@@ -158,11 +175,11 @@ fun estimateViewOrder(images:List<ViewImage>,masked:List<ViewImage>,
     // One group holds every other view: a second round would run the identical window again.
     val effectiveRounds=if(others.size<=VIEW_COUNT-1) 1 else rounds
     val estimates=List(images.size){mutableListOf<Double>()}
-    val total=effectiveRounds*others.chunked(VIEW_COUNT-1).size
+    val schedule=roundGroups(others,effectiveRounds)
+    val total=schedule.sumOf { it.size }
     var done=0
-    for(round in 0 until effectiveRounds) {
-        val layout=roundLayout(others.size,round).map { others[it] }
-        for(group in layout.chunked(VIEW_COUNT-1)) {
+    for(roundGroupList in schedule) {
+        for(group in roundGroupList) {
             checkpoint()
             progress("Estimating viewpoints: window ${++done}/$total")
             val padding=others.filter { it !in group }.take(VIEW_COUNT-1-group.size)
