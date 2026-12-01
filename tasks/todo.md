@@ -145,7 +145,7 @@ by trial fusions with each view left out and the share of faces in the largest c
 Offline (Python fusion, 40-48 cells) greedy backward elimination on two independent runs of the nine-image capture gave a
 consistent first drop (reference 2, the only true back view) and single-body renders at 5-7 views, so it was implemented
 (`pruneInconsistentViews`, one-piece share from `fuse`, never the first view, at least four views, at most a quarter dropped,
-gain of 3 points required; 7 unit tests; commit `a3d4a67` on that branch, reverted in the next commit).
+gain of 3 points required; 7 unit tests; commit `112a1e7` on that branch, reverted in `a3d4a67`).
 
 End to end, four input orders, pruning on versus off, final views re-fused independently (48 cells, largest-piece share / components):
 
