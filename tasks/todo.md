@@ -137,3 +137,26 @@ exactly the single-window order, and the fourth changed without improving. The i
 (for example one view measured at 210, 193 and 146 degrees), but outvoting the outliers did not change the final order or the
 number of unalignable views, at three times the number of DA3 windows in the ordering step (9 instead of 3 for nine views; by construction, not timed). Not changed.
 Limits: one subject; the nine views contain five near-identical blank-box views, which is where DA3 itself is unreliable.
+
+## Skipping views that fragment the fused surface (evaluated, not shipped)
+
+Question: can the app find and skip the view that makes the fused surface fall apart (a detached second copy of a body part),
+by trial fusions with each view left out and the share of faces in the largest connected piece as the score?
+Offline (Python fusion, 40-48 cells) greedy backward elimination on two independent runs of the nine-image capture gave a
+consistent first drop (reference 2, the only true back view) and single-body renders at 5-7 views, so it was implemented
+(`pruneInconsistentViews`, one-piece share from `fuse`, never the first view, at least four views, at most a quarter dropped,
+gain of 3 points required; 7 unit tests; commit `a3d4a67` on that branch, reverted in the next commit).
+
+End to end, four input orders, pruning on versus off, final views re-fused independently (48 cells, largest-piece share / components):
+
+| input | off | on |
+|---|---|---|
+| original | 0.80 / 37 (8 views) | 0.79 / 30 (7 views, reference 3 dropped) |
+| shuffle 1 | 0.98 / 24 (4 views) | unchanged |
+| shuffle 2 | 0.68 / 81 (9 views) | 0.71 / 66 (8 views, reference 8 dropped) |
+| shuffle 3 | 0.46 / 20 (7 views) | unchanged |
+
+Result: no real improvement. The in-engine trial (32 cells, mesh faces) claimed 80% -> 97% for the first case; the independent
+re-fusion at the final detail shows 0.80 -> 0.79. The selection also differed from the offline run (reference 3 instead of 2),
+so the criterion is unstable across fusion settings. Dropping the true back view would also lose back coverage. Not changed.
+Limits: one subject; the independent fusion is itself approximate (it is not the shipped fusion).
