@@ -12,7 +12,7 @@ kotlin {
         }
         val test by getting {
             kotlin.srcDirs("../shared/src/commonTest/kotlin", "../shared/src/desktopTest/kotlin", "../desktopApp/src/test/kotlin")
-            kotlin.include("**/ColabJobTest.kt", "**/HeadlessTest.kt", "**/ColabResultTest.kt", "**/ViewOrderingTest.kt", "**/WindowAlignmentTest.kt", "**/HeadlessArgsTest.kt", "**/DetailFallbackTest.kt", "**/FusionTest.kt", "**/ReconstructionOptionsTest.kt", "**/AlignWindowsTest.kt", "**/AdjustmentLogTest.kt")
+            kotlin.include("**/ColabJobTest.kt", "**/HeadlessTest.kt", "**/ColabResultTest.kt", "**/ViewOrderingTest.kt", "**/WindowAlignmentTest.kt", "**/HeadlessArgsTest.kt", "**/DetailFallbackTest.kt", "**/FusionTest.kt", "**/ReconstructionOptionsTest.kt", "**/AlignWindowsTest.kt", "**/AdjustmentLogTest.kt", "**/ViewPruningTest.kt")
         }
     }
 }

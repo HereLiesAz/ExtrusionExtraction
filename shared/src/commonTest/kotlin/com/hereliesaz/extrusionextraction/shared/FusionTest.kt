@@ -124,4 +124,9 @@ class FusionTest {
         val sizes=components(fuse(views,48).mesh)
         assertTrue(sizes.first()>=sizes.sum()*.85,"Dirty views shattered the surface into $sizes")
     }
+
+    @Test fun surfaceReportsHowMuchOfItIsOnePiece() {
+        val clean=fuse(azimuths.map { render(it) },48)
+        assertTrue(clean.largestPiece>.97f,"clean ring: ${clean.largestPiece}")
+    }
 }

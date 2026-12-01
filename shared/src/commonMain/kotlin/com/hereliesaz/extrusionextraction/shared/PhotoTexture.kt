@@ -22,7 +22,8 @@ class ReconstructionFrame(private val first:CameraView,private val offset:Vec3,
 }
 
 /** Keep calibration attached to the surface through downstream geometry processing. */
-class ReconstructedSurface(val mesh:Mesh,val frame:ReconstructionFrame)
+/** [largestPiece] is the share of faces in the largest connected piece before floating fragments were dropped. */
+class ReconstructedSurface(val mesh:Mesh,val frame:ReconstructionFrame,val largestPiece:Float=1f)
 
 /** Depth-consistent, front-facing photographic sampling in linear RGB.
  * Select up to three views per triangle by the best observed score at its center
