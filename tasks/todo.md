@@ -147,6 +147,10 @@ consistent first drop (reference 2, the only true back view) and single-body ren
 (`pruneInconsistentViews`, one-piece share from `fuse`, never the first view, at least four views, at most a quarter dropped,
 gain of 3 points required; 7 unit tests; commit `112a1e7` on that branch, reverted in `a3d4a67`).
 
+Scope of the end-to-end test: the quarter cap allows at most two drops for nine views, so the implemented rule can never reach the 5-6 view
+subsets that looked best offline (those came from unrestricted backward elimination, which was not run end to end). The test below covers what
+the shipped rule would do, not the offline best case.
+
 End to end, four input orders, pruning on versus off, final views re-fused independently (48 cells, largest-piece share / components):
 
 | input | off | on |
