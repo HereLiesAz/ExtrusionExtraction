@@ -79,7 +79,9 @@ const val DUPLICATE_VIEW_DEGREES = 10.0
 
 /** Result of viewpoint planning: [order] indexes the views to use; each [skipped] pair is
  * (skipped view, kept view at the same viewpoint). Indices refer to the original input list. */
-class ViewPlan(val order:List<Int>,val skipped:List<Pair<Int,Int>>)
+class ViewPlan(val order:List<Int>,val skipped:List<Pair<Int,Int>>,
+               /** Each input view's estimated azimuth from the first, in radians, indexed like the input list. */
+               val azimuths:List<Double> = emptyList())
 
 /** Whole degrees; kotlin.math only, since this file is compiled for Kotlin/JS too. */
 private fun degrees(radians:Double):Long = (radians*180/PI).roundToLong()
@@ -102,7 +104,7 @@ fun planViews(angles:List<Double>,duplicateDegrees:Double=DUPLICATE_VIEW_DEGREES
     }
     val order=orderByAzimuth(kept.map { angles[it] }).map { kept[it] }
     val skipped=dropped.map { d->d to kept.minBy { separation(angles[d],angles[it]) } }
-    return ViewPlan(order,skipped)
+    return ViewPlan(order,skipped,angles)
 }
 
 /** Estimate a viewpoint order, and skip duplicate viewpoints, from DA3 poses without user input.

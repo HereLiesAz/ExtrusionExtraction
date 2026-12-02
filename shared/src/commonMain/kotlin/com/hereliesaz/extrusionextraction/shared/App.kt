@@ -219,7 +219,7 @@ private fun Stage(ws:Workspace,photosGate:ConveyGate,modelGate:ConveyGate,bitmap
             if(ws.images.isNotEmpty()) {
                 val notes=ws.session?.notes.orEmpty()
                 val skipped=ws.images.filter { image -> notes.any { it.startsWith("Skipping reference") && image.name in it } }.map { it.name }.toSet()
-                FilmStrip(ws.images,StripState(selected,ws.flagged,ws.edgeFragments,skipped,ws.busy),bitmap,photosGate,
+                FilmStrip(ws.images,StripState(selected,ws.flagged,ws.edgeFragments,skipped,ws.busy,if(ws.stale) emptyMap() else ws.viewAzimuths),bitmap,photosGate,
                     onSelect=ws::select,onMove=ws::move,onRemove=ws::remove,onAdd=ws::add,
                     removed=ws.removed,onRestore=ws::undoRemove,onSettle=ws::settleRemoval)
                 val flagged=ws.edgeFragments[selected]

@@ -1,5 +1,6 @@
 package com.hereliesaz.extrusionextraction.shared
 
+import kotlin.math.PI
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -156,6 +157,7 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     val mean=floatArrayOf(.485f,.456f,.406f); val std=floatArrayOf(.229f,.224f,.225f)
     val env=OrtEnvironment.getEnvironment()
     var views=emptyList<CameraView>()
+    var azimuths=emptyList<Float>()
     OrtSession.SessionOptions().use { options ->
         options.configureReconstruction(acceleration.onnx)
         env.createSession(model.absolutePath,options).use { session ->
@@ -185,9 +187,10 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
                     }
                 }
             }
-            val order=if(automation.autoOrder && images.size>VIEW_COUNT)
-                estimateViewOrder(images,masked,::infer,{ context.ensureActive() },progress).order
-            else images.indices.toList()
+            val plan=if(automation.autoOrder && images.size>VIEW_COUNT)
+                estimateViewOrder(images,masked,::infer,{ context.ensureActive() },progress) else null
+            azimuths=plan?.azimuths.orEmpty().map { (it*180/PI).toFloat() }
+            val order=plan?.order ?: images.indices.toList()
             val ordered=order.map { images[it] }
             val orderedMasked=order.map { masked[it] }
             // A reference whose camera cannot be reconciled with the rest is skipped (and reported), not fatal.
@@ -275,7 +278,7 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     GeneratedModel(finalMesh,finalRig,atlas,writeGlb(finalMesh,finalRig,atlas))
         }
     }
-    ReconstructionSession(buildVariant(RigMode.NONE,progress),buildVariant,notes=adjustments.notes)
+    ReconstructionSession(buildVariant(RigMode.NONE,progress),buildVariant,notes=adjustments.notes,azimuthsDegrees=azimuths)
 }
 
 /** Execute a real small ONNX graph without acquiring model weights. */

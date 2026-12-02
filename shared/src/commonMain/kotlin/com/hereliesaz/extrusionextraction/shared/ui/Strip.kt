@@ -43,7 +43,9 @@ import kotlin.math.abs
 
 /** What the strip shows beyond the photos themselves. */
 internal class StripState(val selected:ViewImage?,val flagged:String?,val fragments:Map<ViewImage,EdgeFragments>,
-                          val skipped:Set<String>,val busy:Boolean)
+                          val skipped:Set<String>,val busy:Boolean,
+                          /** Estimated azimuth in degrees from the first photo, by file name; empty when none was estimated. */
+                          val azimuths:Map<String,Float> = emptyMap())
 
 /** The film strip: [EeSpace.frame] frames in the order the engine will read them. The first is the front and carries a
  * white dot; a frame with detached fragments carries a red one. Tap selects. Press and hold, then drag sideways, reorders.
@@ -114,6 +116,7 @@ internal fun FilmStrip(images:List<ViewImage>,state:StripState,bitmap:(ViewImage
             }
         }
         if(removed!=null && removed.index>=images.size) key(removed) { RemovalResidue(removed,onRestore,onSettle) }
+        if(state.azimuths.isNotEmpty()) AzimuthRing(images,state)
         val owed=(VIEW_COUNT-images.size).coerceAtLeast(0)
         for(i in 0 until owed) {
             val first=i==0
@@ -139,6 +142,37 @@ internal fun FilmStrip(images:List<ViewImage>,state:StripState,bitmap:(ViewImage
             }
         }
     }
+}
+
+/** Where the engine believes each photo was taken from: a ring seen from above, the first photo at the top, one dot per
+ * photo at its estimated azimuth. The chosen photo's dot is white and larger; a photo the engine skipped as a duplicate
+ * viewpoint is a hollow dot. It is read by assistive tech as the list of angles.
+ */
+@Composable
+private fun AzimuthRing(images:List<ViewImage>,state:StripState) {
+    val known=images.mapNotNull { image -> state.azimuths[image.name]?.let { image to it } }
+    if(known.isEmpty()) return
+    Canvas(Modifier.size(EeSpace.frame).semantics {
+        contentDescription="Estimated viewpoints: "+known.joinToString(", ") { (image,deg) -> "${image.name} ${deg.toInt()} degrees" }
+    }) {
+        val c=Offset(size.width/2,size.height/2);val r=size.minDimension*.38f
+        drawCircle(EeColor.Hairline,r,c,style=Stroke(1.dp.toPx()))
+        for((image,deg) in known) {
+            val at=ringPoint(deg,r,c.x,c.y)
+            val chosen=state.selected===image
+            val hollow=image.name in state.skipped
+            val dot=Offset(at.first,at.second)
+            val radius=(if(chosen) 4.5.dp else 3.dp).toPx()
+            if(hollow) drawCircle(EeColor.Secondary,radius,dot,style=Stroke(1.2.dp.toPx()))
+            else drawCircle(if(chosen) EeColor.Emphasis else EeColor.Secondary,radius,dot)
+        }
+    }
+}
+
+/** The point on a ring of [radius] about ([cx],[cy]) for an azimuth in degrees, 0 at the top and increasing clockwise. */
+internal fun ringPoint(degrees:Float,radius:Float,cx:Float,cy:Float):Pair<Float,Float> {
+    val a=degrees*kotlin.math.PI.toFloat()/180f
+    return (cx+radius*kotlin.math.sin(a)) to (cy-radius*kotlin.math.cos(a))
 }
 
 /** The collapsed remains of a removed photo. It holds its slot for [REMOVAL_WINDOW_MILLIS]; a touch restores it. */

@@ -69,4 +69,13 @@ class TouchMathTest {
         assertEquals(listOf(a,c,b),restoreReference(after,b,99))
         assertSame(after,restoreReference(after,a,0),"already present is a no-op")
     }
+
+    /** The azimuth ring puts the first photo at the top and walks clockwise. */
+    @Test fun ringPointRunsClockwiseFromTheTop() {
+        fun near(a:Float,b:Float)=assertTrue(kotlin.math.abs(a-b)<1e-3f,"$a vs $b")
+        val top=ringPoint(0f,10f,50f,50f);near(top.first,50f);near(top.second,40f)
+        val right=ringPoint(90f,10f,50f,50f);near(right.first,60f);near(right.second,50f)
+        val bottom=ringPoint(180f,10f,50f,50f);near(bottom.first,50f);near(bottom.second,60f)
+        val left=ringPoint(270f,10f,50f,50f);near(left.first,40f);near(left.second,50f)
+    }
 }
