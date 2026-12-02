@@ -12,14 +12,16 @@ class MeshSmoothingTest {
      * there are no coincident vertices or zero-area faces. With [hemisphere] the mesh stops at the equator, leaving that
      * ring of [segments] vertices as an open rim.
      */
-    private fun noisySphere(noise:Float,rings:Int=24,segments:Int=36,hemisphere:Boolean=false):Mesh {
+    private fun noisySphere(noise:Float,rings:Int=24,segments:Int=36,hemisphere:Boolean=false,seed:Int?=null):Mesh {
+        val random=seed?.let { kotlin.random.Random(it) }
         val vertices=mutableListOf(Vec3(0f,.5f,0f));val faces=mutableListOf<Int>()
         val lastRing=if(hemisphere) rings/2 else rings-1
         for(r in 1..lastRing) {
             val phi=PI*r/rings
             for(s in 0 until segments) {
                 val theta=2*PI*s/segments
-                val radius=.5f+noise*(((r*7919+s*104729)%1000)/500f-1f)
+                // The default pattern is a smooth, repeatable lattice; [seed] switches to white noise.
+                val radius=.5f+noise*(if(random!=null) random.nextFloat()*2f-1f else ((r*7919+s*104729)%1000)/500f-1f)
                 vertices.add(Vec3((radius*sin(phi)*cos(theta)).toFloat(),(radius*cos(phi)).toFloat(),(radius*sin(phi)*sin(theta)).toFloat()))
             }
         }
@@ -135,6 +137,60 @@ class MeshSmoothingTest {
         for(i in mesh.vertices.indices) if(mesh.vertices[i].y>.2f) assertEquals(mesh.vertices[i],out.vertices[i])
         assertTrue(mesh.vertices.indices.any { mesh.vertices[it].y<=.2f && mesh.vertices[it]!=out.vertices[it] })
     }
+    // --- fold-overs: a surface can pass the repair and intersection checks and still have faces turned inside out ---
+    /** Fine mesh (edge about .016, one voxel) with white radial noise of a third of an edge: sharpening folds faces. */
+    private fun fineNoisySphere(noise:Float=.02f)=noisySphere(noise,rings=96,segments=144,seed=7)
+
+    @Test fun sharpeningAFineNoisySurfaceDoesNotFoldFacesOver() {
+        val mesh=fineNoisySphere()
+        // Precondition, independent of the fix: the full sharpening step does fold faces on this mesh.
+        val full=smoothedCandidate(mesh,-1f,.02f,{ false },{})
+        assertTrue(foldedFaceCount(mesh,full)>0,"fixture no longer folds: ${foldedFaceCount(mesh,full)}")
+        val out=smoothSurface(mesh,-1f)
+        assertEquals(0,foldedFaceCount(mesh,out),"smoothSurface returned a mesh with folded faces")
+        assertNotEquals(mesh.vertices,out.vertices,"the step was dropped instead of shortened")
+        assertNotEquals(full.vertices,out.vertices,"the folding step was applied at full length")
+        // The shortened step moves every vertex along the same direction as the full one, by no more than it.
+        for(i in mesh.vertices.indices step 97) {
+            assertTrue(distance(mesh.vertices[i],out.vertices[i])<=distance(mesh.vertices[i],full.vertices[i])*1.001f+1e-7f)
+        }
+    }
+    @Test fun smoothingAndMildSharpeningOfTheSameSurfaceAreNotShortened() {
+        val mesh=fineNoisySphere()
+        // Smoothing re-orients the faces of a noisy surface's spikes, but they end up agreeing with their neighbours.
+        val smooth=smoothSurface(mesh,1f)
+        assertEquals(smoothedCandidate(mesh,1f,.02f,{ false },{}).vertices,smooth.vertices)
+        val mild=fineNoisySphere(.005f)
+        assertEquals(smoothedCandidate(mild,-1f,.02f,{ false },{}).vertices,smoothSurface(mild,-1f).vertices)
+    }
+
+    /** Octahedron: vertices +x +y -x -y +z -z; the four faces around +z (index 4) are 0..3. */
+    private fun octahedron(top:Vec3):Mesh {
+        val v=listOf(Vec3(1f,0f,0f),Vec3(0f,1f,0f),Vec3(-1f,0f,0f),Vec3(0f,-1f,0f),top,Vec3(0f,0f,-1f))
+        val f=mutableListOf<Int>()
+        for(i in 0..3) f.addAll(listOf(i,(i+1)%4,4))
+        for(i in 0..3) f.addAll(listOf((i+1)%4,i,5))
+        return Mesh(v,v.map { Vec3(.5f,.5f,.5f) },f.toIntArray())
+    }
+    @Test fun aVertexPushedThroughItsNeighboursFoldsTheFacesAroundIt() {
+        val before=octahedron(Vec3(0f,0f,1f))
+        assertEquals(0,foldedFaceCount(before,before))
+        assertEquals(4,foldedFaceCount(before,octahedron(Vec3(0f,0f,-1f))))
+        assertEquals(0,foldedFaceCount(before,octahedron(Vec3(0f,0f,.2f))),"a dent that keeps every face's orientation")
+    }
+    @Test fun aFoldingStepIsHalvedUntilItFoldsNothingOrGivenUp() {
+        val before=octahedron(Vec3(0f,0f,1f))
+        // Full step to z=-1 folds; half of it lands the apex on the equator plane, where no face has turned over.
+        val half=assertNotNull(withoutFoldOvers(before,octahedron(Vec3(0f,0f,-1f))))
+        assertEquals(Vec3(0f,0f,0f),half.vertices[4])
+        assertContentEquals(before.indices,half.indices)
+        // A clean step is returned as it is.
+        val clean=octahedron(Vec3(0f,0f,.5f))
+        assertSame(clean,withoutFoldOvers(before,clean))
+        // A step so long that even an eighth of it folds is refused.
+        assertNull(withoutFoldOvers(before,octahedron(Vec3(0f,0f,-100f))))
+    }
+
     @Test fun aRejectedResultReturnsTheOriginalMesh() {
         val mesh=noisySphere(.02f)
         assertSame(mesh,smoothSurface(mesh,1f,valid={ false }))
