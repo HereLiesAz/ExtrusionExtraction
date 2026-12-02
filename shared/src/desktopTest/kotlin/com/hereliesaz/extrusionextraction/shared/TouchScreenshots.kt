@@ -9,6 +9,7 @@ import org.jetbrains.skia.Image
 import java.io.File
 import kotlin.math.*
 import kotlin.test.Test
+import org.junit.Assume
 
 /** Renders the real app at phone and tablet sizes to PNG for before/after comparison.
  * Off unless EE_SCREENS=<dir> is set (EE_SCREENS_TAG names the run): `EE_SCREENS=/out ./gradlew :shared:desktopTest --tests '*TouchScreenshots'`.
@@ -86,8 +87,11 @@ class TouchScreenshots {
         }
     }
 
+    /** Reported as SKIPPED (a JUnit assumption) unless `EE_SCREENS=<dir>` is set; the Gradle test task then runs it uncached. */
     @Test fun render() {
-        val out=System.getenv("EE_SCREENS") ?: return
+        val configured=System.getenv("EE_SCREENS")
+        Assume.assumeTrue("Skipped: set EE_SCREENS=<output dir> to render screenshots (see this class's KDoc)",configured!=null)
+        val out=configured!!
         val dir=File(out).also { it.mkdirs() }
         val tag=System.getenv("EE_SCREENS_TAG") ?: "after"
         scene(dir,tag,"phone",412,892,true)

@@ -42,11 +42,14 @@ class TouchTargetsTest {
             it.config.contains(SemanticsActions.SetText)
     }
 
+    /** Interactive controls as (label, width dp, height dp). Semantics sizes are pixels, so they are divided by the
+     * density the content was actually composed with; comparing raw pixels to 48dp is only right at density 1.0. */
     private fun measure(width:Int,height:Int):List<Triple<String,Float,Float>> {
         val found=mutableListOf<Triple<String,Float,Float>>()
         runComposeUiTest {
+            var pixelsPerDp=0f
             setContent {
-                val density=LocalDensity.current
+                pixelsPerDp=LocalDensity.current.density
                 Box(Modifier.size(width.dp,height.dp)) { TestApp(listOf("front","left","back","right").map(::image)) }
             }
             onNode(hasText("Add (0/",substring=true) and hasClickAction()).performScrollTo().performClick()
@@ -62,6 +65,7 @@ class TouchTargetsTest {
                 n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text }
                     ?: n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.joinToString()
                     ?: "#${n.id}"
+            assertTrue(pixelsPerDp>0f,"the composition density was not captured")
             val count=onAllNodes(interactive).fetchSemanticsNodes().size
             for(i in 0 until count) {
                 // Scroll each control into view first: clipped nodes report empty touch bounds.
@@ -74,7 +78,7 @@ class TouchTargetsTest {
                 val b=node.touchBoundsInRoot
                 val w=if(b.isEmpty) node.size.width.toFloat() else minOf(b.width,node.size.width.toFloat())
                 val h=if(b.isEmpty) node.size.height.toFloat() else minOf(b.height,node.size.height.toFloat())
-                found+=Triple(describe(node),w,h)
+                found+=Triple(describe(node),w/pixelsPerDp,h/pixelsPerDp)
             }
         }
         return found

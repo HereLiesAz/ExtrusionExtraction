@@ -129,11 +129,25 @@ class ConveyanceTest {
         assertEquals(0,Regex("""\b(spring|tween)\(""").findAll(sheet).count(),"raw animation spec in DetentSheet")
     }
 
-    /** The headline acts are convey offers, and exactly one Hero is declared (a second makes convey throw on desktop). */
+    /** Every source file that composes the app surface: App.kt plus everything under ui/, so moving a composable between them
+     * (or adding a file) cannot hide a second Hero. Comments are dropped so documentation may mention the names. */
+    private fun appSurfaceSources():List<Pair<String,String>> {
+        val root=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared")
+        val files=listOf(File(root,"App.kt"))+File(root,"ui").walkTopDown().filter { it.isFile && it.extension=="kt" }.sortedBy { it.path }
+        assertTrue(files.all { it.isFile },"missing source file in ${files.filterNot { it.isFile }}")
+        return files.map { f ->
+            f.name to f.readLines().filterNot { it.trim().let { l -> l.startsWith("*") || l.startsWith("/*") } }
+                .joinToString("\n") { it.substringBefore("//") }
+        }
+    }
+
+    /** The headline acts are convey offers, and exactly one Hero is declared app-wide (a second makes convey throw on desktop). */
     @Test fun headlineActsAreConveyOffersWithOneHero() {
-        val app=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/App.kt").readText()
-        assertTrue(Regex("""ConveyOffer\(purpose=""").findAll(app).count()>=2,"Generate and Export must be ConveyOffer")
-        assertEquals(1,Regex("""ConveyWeight\.Hero""").findAll(app).count(),"exactly one Hero")
-        assertTrue("ConveySystem {" in app,"the surface must be inside ConveySystem")
+        val sources=appSurfaceSources()
+        val all=sources.joinToString("\n") { it.second }
+        assertTrue(Regex("""ConveyOffer\(purpose=""").findAll(all).count()>=2,"Generate and Export must be ConveyOffer")
+        val heroes=sources.flatMap { (name,text) -> Regex("""ConveyWeight\.Hero""").findAll(text).map { name } }
+        assertEquals(1,heroes.size,"exactly one Hero across App.kt and ui/, found in $heroes")
+        assertTrue("ConveySystem {" in all,"the surface must be inside ConveySystem")
     }
 }
