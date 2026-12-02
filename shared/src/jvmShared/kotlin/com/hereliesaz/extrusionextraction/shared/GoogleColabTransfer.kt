@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.URL
-import java.net.URI
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
@@ -69,14 +68,7 @@ class GoogleColabTransfer(private val accessToken:String):ColabTransfer {
         val objectValue=api(runtime.name)
         require(objectValue["name"]?.jsonPrimitive?.content==runtime.name) { "Runtime identity changed." }
         val info=objectValue.getValue("connectionInfo").jsonObject
-        val url=info.getValue("url").jsonPrimitive.content.trimEnd('/')
-        val uri=URI(url)
-        val host=uri.host?.lowercase() ?: error("Invalid Colab runtime URL.")
-        require(uri.scheme=="https" && uri.userInfo==null && uri.query==null && uri.fragment==null &&
-            (uri.port==-1 || uri.port==443) &&
-            (host=="colab.research.google.com" || host.endsWith(".colab.research.google.com") ||
-             host=="googleusercontent.com" || host.endsWith(".googleusercontent.com") ||
-             host=="googleapis.com" || host.endsWith(".googleapis.com"))) { "Unexpected Colab runtime endpoint." }
+        val url=validatedColabRuntimeUrl(info.getValue("url").jsonPrimitive.content)
         val token=info.getValue("token").jsonPrimitive.content
         require(token.isNotBlank() && token.none{it=='\r'||it=='\n'}) { "Invalid runtime credential." }
         return Proxy(url,token)
