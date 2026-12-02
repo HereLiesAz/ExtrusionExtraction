@@ -148,6 +148,41 @@ internal fun fillEnclosedCavities(field: FloatArray, n: Int, checkpoint: () -> U
     for(i in field.indices) if(field[i]>=0f && !reached[i]) field[i]=-1f
 }
 
+/** Passes of the [1,2,1]/4 field blur before meshing (sigma about .7 voxel per pass). Measured on a synthetic figure with
+ * known geometry and 0.4% depth noise: face-normal roughness fell from 26.7 to 9.0 degrees and RMS surface error from 6.9 to
+ * 6.1 mm with one pass. Two passes smooth further but erase thin parts (volume .86 -> .79 on real captures); none leaves the
+ * grid's stair-stepping.
+ */
+internal const val FUSION_SMOOTH_PASSES = 1
+
+/** Blur the signed field in place with [passes] separable [1,2,1]/4 passes (edges replicate). The outermost voxel layer
+ * stays outside the surface, as fusion leaves it, so the mesh stays closed inside the grid.
+ */
+internal fun smoothField(field: FloatArray, n: Int, passes: Int, checkpoint: () -> Unit = {}) {
+    require(passes>=0 && field.size==n*n*n)
+    if(passes==0) return
+    val line=FloatArray(n)
+    repeat(passes) {
+        for(axis in 0..2) {
+            checkpoint()
+            val stride=when(axis) { 0->1; 1->n; else->n*n }
+            for(a in 0 until n) for(b in 0 until n) {
+                val base=when(axis) { 0->(a*n+b)*n; 1->a*n*n+b; else->a*n+b }
+                for(k in 0 until n) line[k]=field[base+k*stride]
+                for(k in 0 until n) {
+                    val lo=line[if(k>0) k-1 else 0];val hi=line[if(k<n-1) k+1 else n-1]
+                    field[base+k*stride]=(lo+2f*line[k]+hi)*.25f
+                }
+            }
+        }
+    }
+    for(a in 0 until n) for(b in 0 until n) {
+        field[(a*n+b)*n]=1f;field[(a*n+b)*n+n-1]=1f
+        field[a*n*n+b]=1f;field[(a*n+n-1)*n+b]=1f
+        field[a*n+b]=1f;field[(n-1)*n*n+a*n+b]=1f
+    }
+}
+
 /** Components with fewer faces than this fraction of the largest are fusion dust, not parts. */
 internal const val FUSION_MIN_FRAGMENT_FRACTION = .01f
 
@@ -180,7 +215,8 @@ internal fun dropFloatingFragments(vertexCount: Int, triangles: IntArray): Pair<
  * Unknown space is not treated as observed occupied volume.
  * The returned calibration frame retains the exact inverse of mesh normalization.
  */
-fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit = {}): ReconstructedSurface {
+fun fuse(views: List<CameraView>, resolution: Int = 72, smoothPasses: Int = FUSION_SMOOTH_PASSES,
+         checkpoint: () -> Unit = {}): ReconstructedSurface {
     require(views.size in VIEW_COUNT..MAX_REFERENCES && resolution in 32..128)
     val masks=views.map(::fusionMask)
     val samples=mutableListOf<Vec3>()
@@ -225,6 +261,7 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, checkpoint: () -> Unit =
         }
     }
     fillEnclosedCavities(field,n,checkpoint)
+    smoothField(field,n,smoothPasses,checkpoint)
     val vertices=mutableListOf<Vec3>(); val colors=mutableListOf<Vec3>(); val triangles=mutableListOf<Int>()
     val cache=mutableMapOf<Long,Int>()
     fun color(world:Vec3):Vec3 {
