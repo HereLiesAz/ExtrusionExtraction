@@ -6,6 +6,8 @@ import java.nio.ByteOrder
 
 /** Export indexed geometry, vertex colors or a baked texture, normals and optional glTF 2.0 skin.
  * UV seams duplicate export vertices only; normals and skin weights are copied from the original mesh.
+ * An atlas with a normal map also exports explicit TANGENT attributes (see [cornerTangents]) so the
+ * map's green channel is unambiguous in every viewer.
  * Inverse bind matrices are column-major translations of the global joint positions.
  */
 fun writeGlb(mesh:Mesh,rig:Rig?,atlas:TextureAtlas?=null):ByteArray {
@@ -29,13 +31,8 @@ fun writeGlb(mesh:Mesh,rig:Rig?,atlas:TextureAtlas?=null):ByteArray {
     val v=source.map { original[it] }
     val bounds=""","min":[${v.minOf { it.x }},${v.minOf { it.y }},${v.minOf { it.z }}],"max":[${v.maxOf { it.x }},${v.maxOf { it.y }},${v.maxOf { it.z }}]"""
     val pos=vectors(v,bounds)
-    val normals=MutableList(original.size){Vec3(0f,0f,0f)}
-    for(i in mesh.indices.indices step 3) {
-        val a=mesh.indices[i];val b=mesh.indices[i+1];val c=mesh.indices[i+2]
-        val n=(original[b]-original[a]).cross(original[c]-original[a])
-        for(j in intArrayOf(a,b,c)) normals[j]=normals[j]+n
-    }
-    val normal=vectors(source.map { normals[it].unit() })
+    val normals=vertexNormals(mesh)
+    val normal=vectors(source.map { normals[it] })
     val indexBuffer=buffer(exportIndices.size*4);exportIndices.forEach { indexBuffer.putInt(it) }
     val indices=accessor(indexBuffer.array(),5125,exportIndices.size,"SCALAR",34963)
     var attributes="""{"POSITION":$pos,"NORMAL":$normal"""
@@ -52,10 +49,26 @@ fun writeGlb(mesh:Mesh,rig:Rig?,atlas:TextureAtlas?=null):ByteArray {
         val start=binary.size();binary.write(atlas.png)
         views.add("""{"buffer":0,"byteOffset":$start,"byteLength":${atlas.png.size}}""")
         primitiveMaterial=""","material":0"""
-        material=""","images":[{"bufferView":${views.lastIndex},"mimeType":"image/png"}],
+        var images="""{"bufferView":${views.lastIndex},"mimeType":"image/png"}"""
+        var textures="""{"sampler":0,"source":0}"""
+        var normalTexture=""
+        atlas.normalPng?.let { png->
+            val tangents=cornerTangents(mesh,atlas.uv,normals)
+            val tb=buffer(v.size*16)
+            for(i in v.indices) tangents.tangent[i].let { tb.putFloat(it.x).putFloat(it.y).putFloat(it.z).putFloat(tangents.sign[i]) }
+            val ta=accessor(tb.array(),5126,v.size,"VEC4",34962)
+            attributes+=""" ,"TANGENT":$ta"""
+            while(binary.size()%4!=0) binary.write(0)
+            val offset=binary.size();binary.write(png)
+            views.add("""{"buffer":0,"byteOffset":$offset,"byteLength":${png.size}}""")
+            images+=""",{"bufferView":${views.lastIndex},"mimeType":"image/png"}"""
+            textures+=""",{"sampler":0,"source":1}"""
+            normalTexture=""","normalTexture":{"index":1}"""
+        }
+        material=""","images":[$images],
             "samplers":[{"magFilter":9729,"minFilter":9729,"wrapS":33071,"wrapT":33071}],
-            "textures":[{"sampler":0,"source":0}],
-            "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,"roughnessFactor":1}}]"""
+            "textures":[$textures],
+            "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,"roughnessFactor":1}$normalTexture}]"""
     }
     val nodes=mutableListOf("""{"mesh":0${if(rig!=null) ",\"skin\":0" else ""}}""")
     var skin=""

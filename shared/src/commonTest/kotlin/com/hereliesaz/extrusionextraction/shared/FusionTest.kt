@@ -124,4 +124,14 @@ class FusionTest {
         val sizes=components(fuse(views,48).mesh)
         assertTrue(sizes.first()>=sizes.sum()*.85,"Dirty views shattered the surface into $sizes")
     }
+
+    @Test fun fieldBlurMakesTheFusedSurfaceSmootherWithoutChangingItsShape() {
+        // Depth noise of the size DA3 shows would otherwise be meshed as-is.
+        val views=azimuths.mapIndexed { i,a -> render(a,depthBias=biases[i]) }
+        val raw=fuse(views,48,smoothPasses=0).mesh;val blurred=fuse(views,48).mesh
+        assertTrue(faceNormalRoughness(blurred)<faceNormalRoughness(raw),
+            "roughness ${faceNormalRoughness(raw)} -> ${faceNormalRoughness(blurred)}")
+        assertEquals(extent(raw){it.x},extent(blurred){it.x},.05f)
+        assertEquals(extent(raw){it.z},extent(blurred){it.z},.05f)
+    }
 }

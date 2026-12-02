@@ -19,6 +19,11 @@ class ReconstructionFrame(private val first:CameraView,private val offset:Vec3,
     }
     /** Rotate an upright model direction back to DA3 world without translation or scale. */
     fun direction(p:Vec3):Vec3 = inverseRotation(Vec3(p.x,-p.y,-p.z))
+    /** Inverse of [direction]: rotate a shared-DA3-world direction into the upright model frame. */
+    fun modelDirection(w:Vec3):Vec3 {
+        val e=first.extrinsic
+        return Vec3(e[0]*w.x+e[1]*w.y+e[2]*w.z,-(e[4]*w.x+e[5]*w.y+e[6]*w.z),-(e[8]*w.x+e[9]*w.y+e[10]*w.z))
+    }
 }
 
 /** Keep calibration attached to the surface through downstream geometry processing. */
@@ -32,7 +37,12 @@ class ReconstructedSurface(val mesh:Mesh,val frame:ReconstructionFrame)
 class PhotoTexture(private val frame:ReconstructionFrame,private val views:List<CameraView>) {
     private data class Sample(val rgb:Vec3,val weight:Float)
     private var gains=FloatArray(views.size){1f}
-    private fun sample(view:CameraView,world:Vec3,normal:Vec3):Sample? {
+    private val detail=arrayOfNulls<FloatArray>(views.size)
+    private fun color(view:CameraView,i:Int):Vec3 {
+        val c=view.image.argb[i]
+        return Vec3(linear(c ushr 16 and 255),linear(c ushr 8 and 255),linear(c and 255))
+    }
+    private fun sample(view:CameraView,world:Vec3,normal:Vec3,fetch:(CameraView,Int)->Vec3=::color):Sample? {
         val p=view.camera(world)
         if(!p.finite() || p.z<=0f) return null
         val e=view.extrinsic
@@ -55,8 +65,7 @@ class PhotoTexture(private val frame:ReconstructionFrame,private val views:List<
             val residual=abs(view.depth[i]-p.z)
             if(residual>=tolerance) return
             val w=bilinear*view.confidence[i].coerceIn(.01f,10f)*(1f-residual/tolerance)
-            val c=view.image.argb[i]
-            rgb=rgb+Vec3(linear(c ushr 16 and 255),linear(c ushr 8 and 255),linear(c and 255))*w
+            rgb=rgb+fetch(view,i)*w
             sum+=w;coverage+=bilinear
         }
         tap(x0,y0,(1-tx)*(1-ty));tap(x1,y0,tx*(1-ty));tap(x0,y1,(1-tx)*ty);tap(x1,y1,tx*ty)
@@ -96,15 +105,44 @@ class PhotoTexture(private val frame:ReconstructionFrame,private val views:List<
             summarizeExposure(i,j,observations[i][j])?.let{overlaps.add(it)}
         gains=exposureGains(views.size,overlaps)
     }
-    /** Prepare a bounded per-triangle sampler using original calibrated reference pixels. */
-    fun forFace(a:Vec3,b:Vec3,c:Vec3):(Vec3)->Vec3? {
+    /** The up-to-three best views of a triangle, by their best observed score at its center and corners. */
+    private fun candidates(a:Vec3,b:Vec3,c:Vec3):List<Int> {
         val wa=frame.world(a);val wb=frame.world(b);val wc=frame.world(c)
         val normal=frame.direction((b-a).cross(c-a).unit())
         val center=(wa+wb+wc)*(1f/3f)
-        val candidates=views.mapIndexedNotNull { index,view ->
+        return views.mapIndexedNotNull { index,view ->
             val score=listOf(center,wa,wb,wc).maxOf { sample(view,it,normal)?.weight ?: 0f }
             if(score>0f) index to score else null
         }.sortedByDescending{it.second}.take(3).map{it.first}
+    }
+    /** Prepare a bounded per-triangle sampler of fine relief as a model-space normal delta.
+     * The delta is each view's fine-scale depth normal minus its coarse-scale one, blended
+     * over the same views, weights and depth-consistency tests as [forFace]. Null where no
+     * view observes the point, so unobserved texels stay flat rather than inventing relief.
+     */
+    fun detailForFace(a:Vec3,b:Vec3,c:Vec3):(Vec3)->Vec3? {
+        val normal=frame.direction((b-a).cross(c-a).unit())
+        val chosen=candidates(a,b,c)
+        return { p ->
+            val world=frame.world(p)
+            var sum=0f;var delta=Vec3(0f,0f,0f)
+            for(index in chosen) {
+                val view=views[index]
+                val field=detail[index] ?: detailNormalDelta(view).also{detail[index]=it}
+                sample(view,world,normal){_,i -> Vec3(field[i*3],field[i*3+1],field[i*3+2])}?.let { s ->
+                    val e=view.extrinsic;val d=s.rgb
+                    // Camera-space delta back to the shared DA3 world: transpose of the world-to-camera rotation.
+                    val w=Vec3(e[0]*d.x+e[4]*d.y+e[8]*d.z,e[1]*d.x+e[5]*d.y+e[9]*d.z,e[2]*d.x+e[6]*d.y+e[10]*d.z)
+                    delta=delta+frame.modelDirection(w)*s.weight;sum+=s.weight
+                }
+            }
+            if(sum>0f) delta*(1f/sum) else null
+        }
+    }
+    /** Prepare a bounded per-triangle sampler using original calibrated reference pixels. */
+    fun forFace(a:Vec3,b:Vec3,c:Vec3):(Vec3)->Vec3? {
+        val normal=frame.direction((b-a).cross(c-a).unit())
+        val candidates=candidates(a,b,c)
         return { p ->
             val world=frame.world(p)
             var sum=0f;var rgb=Vec3(0f,0f,0f)
