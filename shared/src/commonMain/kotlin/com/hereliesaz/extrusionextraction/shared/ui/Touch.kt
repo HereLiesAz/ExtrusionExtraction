@@ -144,7 +144,7 @@ internal fun <T> Segments(options:List<T>,selected:T?,onSelect:(T)->Unit,label:(
             Box(Modifier.weight(1f).heightIn(min=Touch.target)
                 .selectable(on,true,Role.RadioButton,onClick={ if(busy) onBusyPress() else onSelect(option) })
                 .background(if(on) EeColor.Hero else Color.Transparent,ActShape),contentAlignment=Alignment.Center) {
-                Text(label(option),Modifier.padding(horizontal=EeSpace.tight,vertical=EeSpace.tight),maxLines=2,textAlign=TextAlign.Center,
+                Text(label(option),Modifier.padding(horizontal=4.dp,vertical=EeSpace.tight),maxLines=2,textAlign=TextAlign.Center,
                     style=MaterialTheme.typography.labelMedium,color=if(on) EeColor.Black else EeColor.Text)
             }
         }

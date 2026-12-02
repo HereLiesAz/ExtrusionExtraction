@@ -72,7 +72,7 @@ class ConveyanceTest {
         onNode(hero("Begin")).performClick(); waitForIdle()
         val node=onAllNodes(frame(0))[0].fetchSemanticsNode()
         runOnUiThread { custom(node,"Remove").action() }; waitForIdle()
-        onAllNodes(hasContentDescription("Reference ",substring=true)).assertCountEquals(3)
+        onAllNodes(hasContentDescription("Reference ",substring=true) and hasContentDescription(" of ",substring=true)).assertCountEquals(3)
         val residue=onNode(hasContentDescription("Restore front"))
         residue.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         residue.performClick(); waitForIdle()
