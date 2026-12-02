@@ -15,6 +15,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.onFocusChanged
+import compose.conveyance.ConveySystem
+import compose.conveyance.ConveyWeight
+import compose.conveyance.foundation.ConveyGate
+import compose.conveyance.foundation.ConveyOffer
+import compose.conveyance.foundation.ConveyOfferPhase
+import compose.conveyance.foundation.ConveyYield
+import compose.conveyance.foundation.conveyGateLocation
+import compose.conveyance.foundation.conveyYield
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -88,6 +97,8 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     val model=if(appliedSmoothing==0f) raw else shaped?.takeIf { it.first===raw }?.second ?: raw
     val output=if(shaping) null else model?.glb
     var generationResult by remember { mutableStateOf("No model generated") }
+    // Generation is the only act that reports through the Generate element itself; other work reports through the status row.
+    val generating=busy && generationResult=="3D reconstruction"
     var generationFailed by remember { mutableStateOf(false) }
     var wire by remember { mutableStateOf(false) }
     var texture by remember { mutableStateOf(true) }
@@ -250,43 +261,58 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     }
     // The model is the point; once there is one, collapse the sheet so the preview is what you see.
     LaunchedEffect(model!=null) { if(model!=null) detent=0 }
+    // A blocked act is never greyed out: pressing it shakes and escorts the person to what unblocks it.
+    val outputNow by rememberUpdatedState(output)
+    val photosGate=remember { ConveyGate("photos") { images.size>=VIEW_COUNT } }
+    val modelGate=remember { ConveyGate("model") { outputNow!=null } }
     MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFF89DFCF))) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize()) { ConveySystem {
             // Peek content: the one thing to do next, and how it is going.
             val blocked=if(images.size<VIEW_COUNT) "Add at least $VIEW_COUNT reference images." else null
             val header:@Composable ColumnScope.()->Unit={
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
+                val fraction=transfer?.fraction
+                val yield=if(!busy) ConveyYield.Idle else if(fraction==null) ConveyYield.Indeterminate() else ConveyYield.Determinate(fraction)
+                Row(Modifier.conveyYield(if(generating) ConveyYield.Idle else yield),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
                     Text(status,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis,
                         color=if(generationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     if(removed!=null) TouchTextButton(onClick=undoRemove) { Text("Undo") }
                 }
-                if(busy) {
-                    val fraction=transfer?.fraction
-                    if(fraction==null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
-                    transfer?.let { p ->
-                        val received=p.completed/1024
-                        val total=p.total?.let { " / "+it/1024+" KiB" } ?: " KiB"
-                        Text("$received$total",style=MaterialTheme.typography.labelSmall)
-                    }
-                } else if(blocked!=null) Text(blocked,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.tertiary)
+                if(busy) transfer?.let { p ->
+                    val received=p.completed/1024
+                    val total=p.total?.let { " / "+it/1024+" KiB" } ?: " KiB"
+                    Text("$received$total",style=MaterialTheme.typography.labelSmall)
+                }
+                val scheme=MaterialTheme.colorScheme
                 Row(horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
-                    TouchButton(primary=true,modifier=Modifier.weight(1f),enabled=!busy && blocked==null,onClick={
-                        val refs=images.toList();val voxels=resolution.toInt();val isolate=automaticMask
-                        runModelOperation("3D reconstruction") { stage ->
-                            if(!installed) download(report)
-                            if(isolate && !foregroundInstalled && !refs.all(::hasForegroundMask))
-                                downloadForeground(report)
-                            val result=generate(refs,voxels,isolate,stage)
-                            session=result;variants=mapOf(RigMode.NONE to result.base)
-                            activeVariant=RigMode.NONE;showMesh=true
-                        }
-                    }) { Text("Generate") }
-                    TouchButton(primary=true,filled=false,modifier=Modifier.weight(1f),enabled=!busy && output!=null,onClick={
-                        val bytes=output ?: return@TouchButton
-                        begin("Exporting GLB")
-                        save(bytes) { result -> busy=false;status=result.fold({"GLB saved."},{it.message ?: "Export failed."}) }
-                    }) { Text("Export GLB") }
+                    ConveyOffer(purpose="Generate a 3D model from the reference photos",weight=ConveyWeight.Hero,
+                        gate=photosGate,
+                        phase=if(generating) ConveyOfferPhase.Progress else if(generationFailed) ConveyOfferPhase.Failure else ConveyOfferPhase.Invite,
+                        targetHeight=Touch.primary,targetColor=scheme.primary,targetContentColor=scheme.onPrimary,
+                        modifier=Modifier.weight(1f).conveyYield(if(generating) yield else ConveyYield.Idle,scheme.onPrimary.copy(alpha=.25f))
+                            .conveyGateLocation(modelGate),
+                        onInvoke={
+                            if(busy) return@ConveyOffer
+                            val refs=images.toList();val voxels=resolution.toInt();val isolate=automaticMask
+                            runModelOperation("3D reconstruction") { stage ->
+                                if(!installed) download(report)
+                                if(isolate && !foregroundInstalled && !refs.all(::hasForegroundMask))
+                                    downloadForeground(report)
+                                val result=generate(refs,voxels,isolate,stage)
+                                session=result;variants=mapOf(RigMode.NONE to result.base)
+                                activeVariant=RigMode.NONE;showMesh=true
+                            }
+                        }) { Text("Generate") }
+                    ConveyOffer(purpose="Save the model as a GLB file",weight=ConveyWeight.Primary,gate=modelGate,
+                        phase=ConveyOfferPhase.Invite,
+                        targetHeight=Touch.primary,targetColor=scheme.surfaceVariant,targetContentColor=scheme.onSurfaceVariant,
+                        modifier=Modifier.weight(1f),
+                        onInvoke={
+                            val bytes=output ?: return@ConveyOffer
+                            if(busy) return@ConveyOffer
+                            begin("Exporting GLB")
+                            save(bytes) { result -> busy=false;status=result.fold({"GLB saved."},{it.message ?: "Export failed."}) }
+                        }) { Text("Export GLB") }
                 }
             }
             val content:@Composable ColumnScope.()->Unit={
@@ -299,7 +325,8 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                         style=MaterialTheme.typography.bodySmall)
                 Text("References",style=MaterialTheme.typography.titleLarge)
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
-                    TouchButton(enabled=!busy && images.size<MAX_REFERENCES,filled=true,onClick={
+                    TouchButton(enabled=!busy && images.size<MAX_REFERENCES,filled=true,
+                        modifier=Modifier.onFocusChanged { if(it.isFocused && detent==0) detent=1 }.conveyGateLocation(photosGate),onClick={
                         begin("Importing references")
                         selectImages { result ->
                             busy=false
@@ -610,9 +637,9 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                             }
                         }
                     }
-                    val hint=if(showMesh && model!=null) (if(model.atlas==null) "Vertex colors · " else "")+"drag rotates · pinch zooms · double-tap resets"
-                        else if(current!=null) current.name+" · pinch zooms · double-tap resets" else null
-                    hint?.let { Text(it,Modifier.align(Alignment.BottomCenter).padding(8.dp),style=MaterialTheme.typography.labelSmall,
+                    // Gestures are not narrated; the surface answers to them. Only facts about the model are stated.
+                    val fact=if(showMesh && model!=null && model.atlas==null) "Vertex colors" else if(!showMesh) current?.name else null
+                    fact?.let { Text(it,Modifier.align(Alignment.BottomCenter).padding(8.dp),style=MaterialTheme.typography.labelSmall,
                         color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis) }
                 }
             }
@@ -637,7 +664,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                     DetentSheet(listOf(half,full),detent,{ detent=it },{ sheetHeight=it },Modifier.align(Alignment.BottomCenter),header,content)
                 }
             }
-        }
+        } }
     }
 }
 

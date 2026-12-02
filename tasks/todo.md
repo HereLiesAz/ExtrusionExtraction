@@ -220,3 +220,20 @@ Results (measured with `TouchTargetsTest` and `TouchScreenshots`, same harness o
 Notes: Material already pads touch bounds to 48dp for buttons, so the gain is visible size, spacing and reachability; the slider hit area was genuinely 32dp. Collapsed or clipped nodes report empty bounds, so the test scrolls each control into view and falls back to laid-out size. Screenshots (not committed) were rendered with `EE_SCREENS=<dir> ./gradlew :shared:desktopTest --tests '*TouchScreenshots'`. Compose UI tests needed `compose.uiTest` in `shared` desktopTest; it resolved online, so CI must be online for that configuration. The web build excludes `ui/`. Android was not compiled here (no SDK); CI covers it.
 
 Not verifiable here: feel on a real touch device (inertia, long-press timing, sheet fling). Those get sensible Material defaults and are listed as unconfirmed.
+
+
+## Conveyance standard and the convey library
+
+Request: "You need to use the conveyance design standard and the convey library". Scope taken as both the rules and the components.
+
+Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.8.2, so no toolchain upgrade. It ships Java 21 bytecode, so the Compose modules moved from JDK 17 to 21 (the first test run failed with `UnsupportedClassVersionError` until they did). `ConveyChip` and `ConveySwitch` hard-code the Material baseline dark palette (lilac), unlike this app's teal scheme, and expose no colour parameter; `ConveyOffer` takes `targetColor`. `ConveyOffer` sets its content colour to white when none is given.
+
+- [x] 1. Dependency: JitPack repository (content-filtered), `convey:0.5.1` in `shared` commonMain, JDK 21 for `shared`, `desktopApp`, `androidApp`
+- [x] 2. `ConveySystem` root; one Hero (Generate)
+- [x] 3. Generate and Export become gated `ConveyOffer`s; blocked press escorts (Add, Generate); no disabled primary acts
+- [x] 4. Spinners and progress bars become `ConveyYield`; narrated gestures and the blocked hint removed
+- [x] 5. `ConveyanceTest`; touch test still 0 of 37 and 0 of 36 under 48dp
+- [ ] 6. Photo removal: `ConveyReversal` residue in place of the status-line Undo
+- [ ] 7. Remaining `enabled=` controls under Advanced and Colab: gates and offers, or removal where the state is a fact not an act
+- [ ] 8. Sheet and fling motion declared through the convey grammar instead of raw springs
+- [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)

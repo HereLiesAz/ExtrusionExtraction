@@ -17,11 +17,24 @@
 
 ## Touch interface
 
-Layout is preview-first. The preview fills the window; controls live in a bottom sheet (`ui/DetentSheet.kt`) with three detents: peek (exactly the handle and the header: status line, Undo after a removal, the missing-references hint or progress, and the Generate and Export actions), half (photos and surface) and full (everything, with models and Colab folded under "Advanced"). Windows wider than tall use a fixed side panel with the same content. The sheet drags from its handle and header only, so its content scrolls freely; release snaps by flick velocity (`snapDetent`).
+Layout is preview-first. The preview fills the window; controls live in a bottom sheet (`ui/DetentSheet.kt`) with three detents: peek (exactly the handle and the header: status line, Undo after a removal, and the Generate and Export acts, which also carry the progress), half (photos and surface) and full (everything, with models and Colab folded under "Advanced"). Windows wider than tall use a fixed side panel with the same content. The sheet drags from its handle and header only, so its content scrolls freely; release snaps by flick velocity (`snapDetent`).
 
 Every control goes through a wrapper in `ui/Touch.kt` (`TouchButton`, `TouchChip`, `TouchCheckRow`, `TouchSwitchRow`, `TouchSlider`) built on the `Touch` metrics (48dp target, 56dp primary action, 12dp spacing). `TouchTargetsTest` composes the whole app on a phone and a tablet window and fails if any interactive node is under 48dp, and fails if a raw Material control appears in `App.kt`.
 
 Gestures (`ui/Preview.kt`, maths in `TouchMath.kt`, unit-tested without Compose): one finger or the primary mouse button rotates and keeps spinning after a flick; two fingers pinch-zoom about their centroid and pan; double tap magnifies then resets; mouse wheel zooms about the cursor and the secondary button pans. The renderer takes a `ViewTransform` (`zoom`, `panX`, `panY`, pan in fractions of the viewport) so the exported mesh is untouched. Reference photos get the same pinch, pan and double tap. The photo strip (`ui/PhotoStrip.kt`) selects on tap, reorders by long-press then drag, and removes by vertical swipe or the 48dp badge; removal is undone from the status line.
+
+## Conveyance
+
+The Compose surface follows the [Conveyance](https://github.com/HereLiesAz/Conveyance) standard through the [convey](https://github.com/HereLiesAz/convey) library (`com.github.HereLiesAz.convey:convey:0.5.1` from JitPack, declared in `settings.gradle.kts` and `shared/build.gradle.kts`). 0.5.1 is the release built on Kotlin 2.1.20 and Compose 1.8.2, matching this build; later `convey` builds need Kotlin 2.4 and Compose 1.12. It ships Java 21 bytecode, so the Compose modules (`shared`, `desktopApp`, `androidApp`) build and run on JDK 21 (`headless` and `webApp` stay on 17 and never see it).
+
+Applied so far, in `App.kt` and `ui/`:
+
+- The surface sits inside `ConveySystem`; a second `ConveyWeight.Hero` makes convey throw on desktop, so exactly one is declared (Generate, the headline act).
+- **Acts, not disabled buttons.** Generate and Export GLB are `ConveyOffer`s. Neither is ever disabled. A press while blocked shakes the element and escorts to what unblocks it: Generate needs four references and escorts to Add (`photosGate`); Export needs a model and escorts to Generate (`modelGate`). Add focuses itself on arrival and opens the sheet if it was at the peek.
+- **Progress is deformation.** The Generate element fills and compresses while generating (`ConveyYield` determinate during downloads, indeterminate otherwise); other work deforms the status row. The preview wait deforms a placeholder. No spinner or progress bar remains.
+- **Gestures and blocking are not narrated.** The blocked-references hint and the "drag rotates, pinch zooms, double-tap resets" caption are gone; only facts about the model remain. The large-download notice stays, as a necessary warning (content, not chrome).
+
+`ConveyanceTest` composes the app and asserts: a blocked Generate does not run and escorts to Add, opening a collapsed sheet; Export without a model escorts to Generate; neither act is disabled; and the source holds no spinner, progress bar, dialog or narrated gesture and declares exactly one Hero. `convey` hard-codes its own colour roles in `ConveyChip` and `ConveySwitch`, so those two are not used yet; the offers take the app's colour scheme.
 
 The browser workspace compiles `commonMain` without Compose, so `App.kt` and everything under `ui/` is excluded in `webApp/build.gradle.kts`.
 

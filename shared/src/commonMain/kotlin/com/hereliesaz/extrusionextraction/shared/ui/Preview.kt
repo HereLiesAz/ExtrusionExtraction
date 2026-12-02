@@ -1,15 +1,20 @@
 package com.hereliesaz.extrusionextraction.shared
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.dp
+import compose.conveyance.foundation.ConveyYield
+import compose.conveyance.foundation.conveyYield
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,8 +96,8 @@ private fun ViewTransform.applied(zoom:Float,pan:Offset,centroid:Offset,size:Int
 
 /** Render the selected actual model with independently controlled display layers.
  * Rasterization and PNG decoding happen off the UI thread; the last frame stays visible during rotation.
- * Gestures: drag rotates (and keeps spinning after a flick), pinch zooms, two fingers pan, double tap
- * magnifies then resets; with a mouse the wheel zooms and the right button pans.
+ * Gestures (never narrated on screen): drag orbits and keeps spinning after a flick, a pinch scales, two fingers pan,
+ * a double tap magnifies then resets; with a mouse the wheel scales and the right button pans.
  */
 @Composable
 internal fun SurfacePreview(model:GeneratedModel,texture:Boolean,wire:Boolean,skeleton:Boolean,
@@ -151,7 +156,10 @@ internal fun SurfacePreview(model:GeneratedModel,texture:Boolean,wire:Boolean,sk
                 (v.y*ORBIT_RADIANS_PER_PIXEL).coerceIn(-MAX_SPIN,MAX_SPIN)) }),
         contentAlignment=Alignment.Center) {
         frame?.let { Image(it,"Generated model",Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
-        if(frame==null && error==null) CircularProgressIndicator()
+        // The wait is the element itself deforming, not a spinner that appears beside it.
+        if(frame==null && error==null)
+            Box(Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                .conveyYield(ConveyYield.Indeterminate(),MaterialTheme.colorScheme.primary.copy(alpha=.35f)))
         error?.let { Text(it,Modifier.align(Alignment.BottomCenter),color=MaterialTheme.colorScheme.error) }
     }
 }

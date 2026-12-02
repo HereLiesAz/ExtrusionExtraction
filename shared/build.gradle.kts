@@ -7,7 +7,7 @@ plugins {
 val skinTokensSource = providers.gradleProperty("skinTokensSource").orNull
 val skinTokensJsonDir = providers.gradleProperty("skinTokensJsonDir").orNull
 kotlin {
-    jvmToolchain(17)
+    jvmToolchain(21)
     androidTarget()
     jvm("desktop")
     sourceSets {
@@ -15,6 +15,8 @@ kotlin {
             api(compose.runtime)
             api(compose.foundation)
             implementation(compose.material3)
+            // Conveyance design system. 0.5.1 is built on Kotlin 2.1.20 / Compose 1.8.2, matching this build.
+            implementation("com.github.HereLiesAz.convey:convey:0.5.1")
             api(compose.ui)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
@@ -58,8 +60,8 @@ android {
         externalNativeBuild { cmake { path = rootProject.file("native/skintokens/CMakeLists.txt"); version = "3.31.6" } }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 }
 
