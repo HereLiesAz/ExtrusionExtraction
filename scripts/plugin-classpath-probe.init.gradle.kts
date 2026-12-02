@@ -1,7 +1,10 @@
 // Regression probe for the advisory constraints in the root build.gradle.kts.
 // Prints which jar the Android Gradle Plugin's own class loader serves each class from:
 //   ANDROID_HOME=/path/to/sdk ./gradlew help -q -I scripts/plugin-classpath-probe.init.gradle.kts | grep AGP-CLASSLOADER
-// Expect netty 4.1.137, bcprov 1.85, guava 33.7.2, protobuf 3.25.5, commons-compress 1.26.0, jdom2 2.0.6.1, commons-lang3 3.18.0.
+// On AGP 9.5.3 expect: netty "not loadable" (AGP no longer ships it; that constraint is dead), bcprov 1.85, guava 33.7.2-jre,
+// protobuf 3.25.5, commons-compress 1.27.1 (above the 1.26.0 floor; that constraint is inert), jdom2 2.0.6.1, commons-lang3 3.18.0.
+// Results and their meaning are recorded in docs/SECURITY_CONSTRAINTS.md; update it when you re-run this.
+// Covers the root build only. headless/ and webApp/ are separate KGP-only builds that do not apply these constraints.
 // Which jar does the loaded Android Gradle Plugin's own class loader serve each class from?
 gradle.projectsEvaluated {
     val plugin = rootProject.project(":androidApp").plugins.findPlugin("com.android.application")
