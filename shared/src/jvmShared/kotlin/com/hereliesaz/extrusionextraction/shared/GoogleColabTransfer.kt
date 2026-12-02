@@ -7,11 +7,22 @@ import java.net.URL
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 private const val API="https://colaboratory.googleapis.com/v1beta/"
 private const val PROXY_HEADER="X-Colab-Runtime-Proxy-Token"
+/** Total time allowed for one request. The 120 s read timeout bounds each wait for data, not the transfer:
+ * a server that keeps trickling bytes would never trip it. Small control calls get a minute; a job upload
+ * (up to about 32 MB of base64) ten minutes; a result download (up to 512 MiB) fifteen.
+ */
+internal const val COLAB_CONTROL_TIMEOUT_MS=60_000L
+internal const val COLAB_UPLOAD_TIMEOUT_MS=10*60_000L
+internal const val COLAB_RESULT_TIMEOUT_MS=15*60_000L
+/** The running operation's cancellation check, for the blocking requests it makes on this thread. */
+private val cancellation=ThreadLocal<()->Unit>()
 
 /** Google-issued access token, held only in memory. All control-plane requests go to Google;
  * proxy requests use only the short-lived runtime token and never follow redirects.
@@ -21,18 +32,24 @@ class GoogleColabTransfer(private val accessToken:String):ColabTransfer {
 
     private class Proxy(val url:String,val token:String)
 
+    /** Run blocking Colab requests on the IO dispatcher. Each request is bounded in total time and is
+     * abandoned as soon as the calling coroutine is cancelled, even while a read is blocked.
+     */
+    private suspend fun <T> blocking(block:()->T):T = withContext(Dispatchers.IO) {
+        val context=currentCoroutineContext()
+        cancellation.set { context.ensureActive() }
+        try { block() } finally { cancellation.remove() }
+    }
+
     private fun <T> request(url:String,header:String,value:String,method:String="GET",
                             body:((HttpsURLConnection)->Unit)?=null,
+                            totalMillis:Long=COLAB_CONTROL_TIMEOUT_MS,
                             receive:(HttpsURLConnection)->T):T {
-        val connection=URL(url).openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects=false
-            connection.connectTimeout=20_000;connection.readTimeout=120_000
+        return guardedHttpRequest(url,totalMillis,cancellation.get() ?: {},prepare={ connection->
             connection.requestMethod=method
             connection.setRequestProperty(header,value)
-            body?.invoke(connection)
-            return receive(connection)
-        } finally { connection.disconnect() }
+            body?.invoke(connection as HttpsURLConnection)
+        },receive={ connection-> receive(connection as HttpsURLConnection) })
     }
 
     private fun status(connection:HttpsURLConnection,allowed:Set<Int> = setOf(200)) {
@@ -110,19 +127,19 @@ class GoogleColabTransfer(private val accessToken:String):ColabTransfer {
         return observedColabSnapshot(reported,timestamp,detail,names)
     }
 
-    override suspend fun snapshot(runtime:ColabRuntime,code:String):ColabSnapshot=withContext(Dispatchers.IO) {
+    override suspend fun snapshot(runtime:ColabRuntime,code:String):ColabSnapshot=blocking {
         colabPairPath(code)
         val p=proxy(runtime)
         readSnapshot(p,verify(p,code),code)
     }
 
     override suspend fun cancel(runtime:ColabRuntime,code:String) {
-        withContext(Dispatchers.IO) {
+        blocking {
             colabPairPath(code)
             val p=proxy(runtime)
             val path=verify(p,code)
             val current=readSnapshot(p,path,code)
-            if(current.cancelRequested) return@withContext
+            if(current.cancelRequested) return@blocking
             require(current.canCancel) { "This notebook has no cancellable job." }
             val bytes=("{\"type\":\"file\",\"format\":\"text\",\"content\":\"EECANCEL1:$code\"}").encodeToByteArray()
             request(p.url+"/api/contents/$path/cancel.txt",PROXY_HEADER,p.token,"PUT",body={ connection->
@@ -134,7 +151,7 @@ class GoogleColabTransfer(private val accessToken:String):ColabTransfer {
         }
     }
 
-    override suspend fun runtimes():List<ColabRuntime> = withContext(Dispatchers.IO) {
+    override suspend fun runtimes():List<ColabRuntime> = blocking {
         val result=api("runtimes")
         val runtimes=result["runtimes"]?.jsonArray ?: JsonArray(emptyList())
         runtimes.map { value->
@@ -149,11 +166,11 @@ class GoogleColabTransfer(private val accessToken:String):ColabTransfer {
     }
 
     override suspend fun pair(runtime:ColabRuntime,code:String) {
-        withContext(Dispatchers.IO) { colabPairPath(code);verify(proxy(runtime),code) }
+        blocking { colabPairPath(code);verify(proxy(runtime),code) }
     }
 
     override suspend fun upload(runtime:ColabRuntime,code:String,job:ColabJob) {
-        withContext(Dispatchers.IO) {
+        blocking {
             colabPairPath(code)
             val p=proxy(runtime)
             val path=verify(p,code)
@@ -167,7 +184,7 @@ class GoogleColabTransfer(private val accessToken:String):ColabTransfer {
             val prefix="{\"type\":\"file\",\"format\":\"base64\",\"content\":\"".encodeToByteArray()
             val suffix="\"}".encodeToByteArray()
             val total=prefix.size.toLong()+4L*((bytes.size.toLong()+2)/3)+suffix.size
-            request(p.url+"/api/contents/$path/$filename",PROXY_HEADER,p.token,"PUT",body={ connection->
+            request(p.url+"/api/contents/$path/$filename",PROXY_HEADER,p.token,"PUT",totalMillis=COLAB_UPLOAD_TIMEOUT_MS,body={ connection->
                 connection.doOutput=true
                 connection.setRequestProperty("Content-Type","application/json")
                 connection.setFixedLengthStreamingMode(total)
@@ -184,11 +201,11 @@ class GoogleColabTransfer(private val accessToken:String):ColabTransfer {
         }
     }
 
-    override suspend fun download(runtime:ColabRuntime,code:String):Map<RigMode,GeneratedModel> = withContext(Dispatchers.IO) {
+    override suspend fun download(runtime:ColabRuntime,code:String):Map<RigMode,GeneratedModel> = blocking {
         colabPairPath(code)
         val p=proxy(runtime)
         val path=verify(p,code)
-        request(p.url+"/files/$path/reconstruction.eeresult",PROXY_HEADER,p.token) {
+        request(p.url+"/files/$path/reconstruction.eeresult",PROXY_HEADER,p.token,totalMillis=COLAB_RESULT_TIMEOUT_MS) {
             status(it)
             require(it.contentLengthLong<0 || it.contentLengthLong in 1..MAX_COLAB_RESULT_BYTES) { "Result exceeds import budget." }
             it.inputStream.buffered().use(::readColabResult)

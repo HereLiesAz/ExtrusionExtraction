@@ -30,6 +30,16 @@ fun verifyInstalledModel(file:File,sha256:String,label:String,checkpoint:()->Uni
     val known=verifiedModels[key]
     if(known!=null && known.size==size && known.modified==modified && known.sha256==sha256) return
     verifiedModels.remove(key)
+    val actual=sha256Of(file,checkpoint)
+    if(actual!=sha256) throw ModelChecksumException(
+        "$label checksum mismatch (${file.name}): the installed file was changed or is corrupt. " +
+        "Delete it and download or import it again.")
+    // Cache only if the file did not change while it was being read.
+    if(file.length()==size && file.lastModified()==modified) verifiedModels[key]=VerifiedStamp(size,modified,sha256)
+}
+
+/** Lowercase hex SHA-256 of [file], read in blocks with [checkpoint] between them. */
+internal fun sha256Of(file:File,checkpoint:()->Unit={}):String {
     val digest=MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
         val buffer=ByteArray(1024*1024)
@@ -40,12 +50,7 @@ fun verifyInstalledModel(file:File,sha256:String,label:String,checkpoint:()->Uni
             digest.update(buffer,0,n)
         }
     }
-    val actual=digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-    if(actual!=sha256) throw ModelChecksumException(
-        "$label checksum mismatch (${file.name}): the installed file was changed or is corrupt. " +
-        "Delete it and download or import it again.")
-    // Cache only if the file did not change while it was being read.
-    if(file.length()==size && file.lastModified()==modified) verifiedModels[key]=VerifiedStamp(size,modified,sha256)
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
 }
 
 /** Forget cached verifications; used after reinstalling and by tests. */

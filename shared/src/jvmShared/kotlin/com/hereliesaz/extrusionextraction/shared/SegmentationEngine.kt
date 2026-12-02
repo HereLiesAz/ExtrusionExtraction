@@ -16,19 +16,21 @@ const val SEGMENT_SHA256="309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b1
 /** Store each independently replaceable neural stage next to the DA3 model. */
 fun segmentationFile(depthModel:File)=File(depthModel.parentFile,"u2netp.onnx")
 
+private fun requireSegmentationGraph(session:OrtSession) {
+    require(session.inputNames.size==1 && session.outputNames.isNotEmpty()) { "Invalid U²-Net foreground model." }
+}
+private const val SEGMENT_BYTES=4_574_861L
+
 /** Verify graph bytes and required tensor IO before installing the foreground model. */
 fun installSegmentation(input:InputStream,destination:File,transfer:(Long)->Unit={}) =
-    installVerifiedGraph(input,destination,SEGMENT_SHA256,4_574_861L,transfer) { session ->
-        require(session.inputNames.size==1 && session.outputNames.isNotEmpty()) {
-            "Invalid U²-Net foreground model."
-        }
-    }
+    installVerifiedGraph(input,destination,SEGMENT_SHA256,SEGMENT_BYTES,transfer,::requireSegmentationGraph)
 
-/** Explicit one-time download; generation never downloads models. */
-fun downloadSegmentation(destination:File,transfer:(TransferProgress)->Unit={}) =
-    downloadVerifiedGraph(SEGMENT_URL) { input ->
-        installSegmentation(input,destination) { bytes -> transfer(TransferProgress("Downloading U²-Net",bytes,4_574_861L)) }
-    }
+/** Explicit one-time download; generation never downloads models. Interrupted downloads resume and
+ * [checkpoint] cancels (see [downloadModel]).
+ */
+fun downloadSegmentation(destination:File,transfer:(TransferProgress)->Unit={},checkpoint:()->Unit={}) =
+    downloadVerifiedGraphResumable(SEGMENT_URL,destination,SEGMENT_SHA256,SEGMENT_BYTES,"Downloading U²-Net",transfer,checkpoint,
+        validate=::requireSegmentationGraph)
 
 /** Segment only references lacking user-supplied alpha, using one local session.
  * Releases the segmentation session before DA3 starts to reduce peak RAM. The selected ONNX execution

@@ -7,12 +7,6 @@ import java.io.File
 import java.io.InputStream
 import java.nio.FloatBuffer
 import java.security.MessageDigest
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.UnknownHostException
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import javax.net.ssl.SSLException
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,14 +17,17 @@ import kotlinx.coroutines.withContext
 const val MODEL_URL = "https://huggingface.co/Heliosoph/da3-base-4view-onnx/resolve/58036ce15ce3510c89d954820f15725a4c896fc8/model.onnx"
 const val MODEL_SHA256 = "dcc419e93adb96dc2f09fb1af3cf6da6a551dc37645d4e4d355cb5b61161f8cd"
 
+private fun requireDepthGraph(session:OrtSession) {
+    require(session.inputNames==setOf("images") &&
+        session.outputNames.containsAll(setOf("depth","depth_conf","intrinsics","extrinsics"))) {
+        "Select the DA3-Base four-view ONNX graph."
+    }
+}
+private const val MODEL_MAX_BYTES=600_000_000L
+
 /** Copy and verify a graph before invoking ONNX Runtime on untrusted bytes. */
 fun installModel(input:InputStream,destination:File,transfer:(Long)->Unit={}) =
-    installVerifiedGraph(input,destination,MODEL_SHA256,600_000_000,transfer) { session ->
-        require(session.inputNames==setOf("images") &&
-            session.outputNames.containsAll(setOf("depth","depth_conf","intrinsics","extrinsics"))) {
-            "Select the DA3-Base four-view ONNX graph."
-        }
-    }
+    installVerifiedGraph(input,destination,MODEL_SHA256,MODEL_MAX_BYTES,transfer,::requireDepthGraph)
 
 /** Shared streaming verification and atomic installation contract for all model stages. */
 internal fun installVerifiedGraph(input:InputStream,destination:File,sha256:String,maxBytes:Long,
@@ -56,59 +53,60 @@ internal fun installVerifiedGraph(input:InputStream,destination:File,sha256:Stri
         require(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == sha256) {
             "Model checksum mismatch. Use the pinned graph."
         }
-        // Validate the IO contract before replacing an existing model.
+        publishVerifiedGraph(temporary,destination,validate)
+    } finally { temporary.delete() }
+}
+
+/** Check a digest-verified [temporary] graph's IO contract with ONNX Runtime (skipped when [validate] is null,
+ * for tests), then atomically replace [destination] with it.
+ */
+internal fun publishVerifiedGraph(temporary:File,destination:File,validate:((OrtSession)->Unit)?) {
+    // Validate the IO contract before replacing an existing model.
+    if(validate!=null) {
         val env=OrtEnvironment.getEnvironment()
         OrtSession.SessionOptions().use { options ->
             env.createSession(temporary.absolutePath, options).use { session ->
                 validate(session)
             }
         }
-        java.nio.file.Files.move(temporary.toPath(),destination.toPath(),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-    } finally { temporary.delete() }
-}
-
-/** Explicit one-time model download. Only HTTPS redirects are followed; generation is offline. */
-fun downloadModel(destination:File, progress:(String)->Unit = {},transfer:(TransferProgress)->Unit={}) {
-    var length:Long?=null
-    downloadVerifiedGraph(MODEL_URL,{length=it}) { input ->
-        progress("Downloading and verifying DA3 model")
-        installModel(input,destination) { bytes -> transfer(TransferProgress("Downloading DA3",bytes,length)) }
     }
+    java.nio.file.Files.move(temporary.toPath(),destination.toPath(),
+        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+        java.nio.file.StandardCopyOption.ATOMIC_MOVE)
 }
 
-/** Shared explicit HTTPS downloader; the caller supplies a checksum-verifying installer. */
-internal fun downloadVerifiedGraph(source:String,onLength:(Long?)->Unit={},install:(InputStream)->Unit) {
-    var url=URI(source).toURL()
-    repeat(8) {
-        require(url.protocol=="https") { "Insecure model redirect rejected." }
-        val connection=url.openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects=false
-            connection.connectTimeout=20_000
-            connection.readTimeout=60_000
-            val status=connection.responseCode
-            if(status in listOf(301,302,303,307,308)) {
-                url=URI(url.toString()).resolve(connection.getHeaderField("Location")
-                    ?: error("Missing download redirect.")).toURL()
-            } else {
-                check(status==200) { "Model download failed: HTTP $status" }
+/** Explicit one-time model download. Only HTTPS redirects are followed; generation is offline.
+ *
+ * An interrupted download keeps `<destination>.part` (plus a `.part.meta` validator record) and the next call
+ * resumes it with an HTTP Range request guarded by If-Range, falling back to a fresh download if the server
+ * ignores Range or the file changed; the SHA-256 of the complete file is always checked before it replaces
+ * [destination]. [checkpoint] runs between blocks and from a watcher thread every 100 ms: throw from it (for
+ * example `{ ctx.ensureActive() }` with the coroutine context captured outside the IO block) to cancel, which
+ * also closes the connection so a stalled read ends at once. The partial file is kept for resuming.
+ * [transfer] reports bytes including any resumed prefix.
+ */
+fun downloadModel(destination:File, progress:(String)->Unit = {},transfer:(TransferProgress)->Unit={},checkpoint:()->Unit={}) {
+    progress("Downloading and verifying DA3 model")
+    downloadVerifiedGraphResumable(MODEL_URL,destination,MODEL_SHA256,MODEL_MAX_BYTES,"Downloading DA3",transfer,checkpoint,
+        validate=::requireDepthGraph)
+}
+
+/** Shared explicit HTTPS downloader (no resume); the caller supplies a checksum-verifying installer.
+ * [checkpoint] is polled between reads and from a watcher thread, and cancels by throwing (see [downloadModel]).
+ */
+internal fun downloadVerifiedGraph(source:String,onLength:(Long?)->Unit={},checkpoint:()->Unit={},
+                                   requireHttps:Boolean=true,install:(InputStream)->Unit) {
+    ConnectionGuard("Model download",null,checkpoint).use { guard ->
+        guard.run {
+            val connection=openGraphConnection(source,requireHttps,guard,null,null)
+            try {
+                check(connection.responseCode==200) { "Model download failed: HTTP ${connection.responseCode}" }
                 onLength(connection.contentLengthLong.takeIf { it>0 })
-                connection.inputStream.use(install)
-                return
-            }
-        } catch(e:UnknownHostException) {
-            throw IOException("Cannot resolve model host ${url.host}. Check your internet connection or import the downloaded file.",e)
-        } catch(e:ConnectException) {
-            throw IOException("Cannot connect to model host ${url.host}. Check your connection or import the file.",e)
-        } catch(e:SocketTimeoutException) {
-            throw IOException("Connection to model host ${url.host} timed out. Retry or import the file.",e)
-        } catch(e:SSLException) {
-            throw IOException("Secure connection to model host ${url.host} failed. Check your connection or import the file.",e)
-        } finally { connection.disconnect() }
+                try { connection.inputStream.use(install) }
+                catch(e:IOException) { guard.throwIfTripped();throw friendlyNetworkError(e,connection.url.host) }
+            } finally { connection.disconnect() }
+        }
     }
-    error("Too many model download redirects.")
 }
 
 /** The Android and desktop apps spare the user manual curation: references are ordered by estimated

@@ -38,7 +38,7 @@ object SkinTokensEngine {
     @Synchronized
     fun download(depthModel:File,transfer:(TransferProgress)->Unit={},checkpoint:()->Unit={}) {
         acquire(depthModel,transfer,checkpoint) { component,consume ->
-            downloadVerifiedGraph("https://huggingface.co/LocalAI-io/SkinTokens-GGUF/resolve/$SKIN_TOKENS_REVISION/F16/${component.name}",install=consume)
+            downloadVerifiedGraph("https://huggingface.co/LocalAI-io/SkinTokens-GGUF/resolve/$SKIN_TOKENS_REVISION/F16/${component.name}",checkpoint=checkpoint,install=consume)
         }
     }
 
