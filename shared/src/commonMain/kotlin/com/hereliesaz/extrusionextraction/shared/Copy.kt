@@ -93,7 +93,7 @@ internal data class Failure(val short:String,val detail:String,val photo:String?
 private val foregroundRule=Regex("""No reliable foreground in (.+?)\.?$""")
 
 internal fun failureOf(t:Throwable):Failure {
-    if(t is OutOfMemoryError) return Failure("Not enough memory.","Out of memory. Fewer photos or a coarser mesh needs less.")
+    if(t::class.simpleName=="OutOfMemoryError") return Failure("Not enough memory.","Out of memory. Fewer photos or a coarser mesh needs less.")
     val raw=(t.message ?: t::class.simpleName ?: "Unknown error").trim()
     foregroundRule.find(raw)?.let { return Failure("No outline found in ${it.groupValues[1]}.",raw,it.groupValues[1]) }
     val lower=raw.lowercase()
