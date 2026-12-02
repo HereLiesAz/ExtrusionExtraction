@@ -1,22 +1,27 @@
 plugins {
     kotlin("multiplatform")
-    id("com.android.library")
+    id("com.android.kotlin.multiplatform.library")
     id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-val skinTokensSource = providers.gradleProperty("skinTokensSource").orNull
-val skinTokensJsonDir = providers.gradleProperty("skinTokensJsonDir").orNull
 kotlin {
     jvmToolchain(21)
-    androidTarget()
+    // AGP 9's single-variant KMP library target. It has no NDK/CMake support: the optional native SkinTokens
+    // build (-PskinTokensSource) lives in :androidApp, which packages the .so files into the APK.
+    androidLibrary {
+        namespace = "com.hereliesaz.extrusionextraction.shared"
+        compileSdk = 37
+        minSdk = 28
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) }
+    }
     jvm("desktop")
     sourceSets {
         commonMain.dependencies {
             api(compose.runtime)
             api(compose.foundation)
             implementation(compose.material3)
-            // Conveyance design system. 0.5.1 is built on Kotlin 2.1.20 / Compose 1.8.2, matching this build.
-            implementation("com.github.HereLiesAz.convey:convey:0.5.1")
+            // Conveyance design system: convey main (Kotlin 2.4 / Compose 1.12), including the chip and switch colour parameters.
+            implementation("com.github.HereLiesAz.convey:convey:691365e6")
             api(compose.ui)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
@@ -39,32 +44,6 @@ kotlin {
         }
     }
 }
-android {
-    namespace = "com.hereliesaz.extrusionextraction.shared"
-    compileSdk = 35
-    defaultConfig {
-        minSdk = 28
-        if (skinTokensSource != null) {
-            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-            externalNativeBuild {
-                cmake {
-                    arguments += listOf("-DSKINTOKENS_SOURCE_DIR=$skinTokensSource", "-DANDROID_STL=c++_shared")
-                    if (skinTokensJsonDir != null) arguments += "-Dnlohmann_json_DIR=$skinTokensJsonDir"
-                    targets += listOf("ee_skintokens", "skintokens")
-                }
-            }
-        }
-    }
-    if (skinTokensSource != null) {
-        ndkVersion = "28.2.13676358"
-        externalNativeBuild { cmake { path = rootProject.file("native/skintokens/CMakeLists.txt"); version = "3.31.6" } }
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-}
-
 /** Native validation is opt-in via the same staging property used by packaging.
  * The Linux packaging lane already calls desktopTest with this property.
  */

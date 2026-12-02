@@ -324,8 +324,9 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                         style=MaterialTheme.typography.bodySmall)
                 Text("References",style=MaterialTheme.typography.titleLarge)
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
-                    TouchButton(enabled=!busy && images.size<MAX_REFERENCES,filled=true,
-                        modifier=Modifier.onFocusChanged { if(it.isFocused && detent==0) detent=1 }.conveyGateLocation(photosGate),onClick={
+                    TouchAct(purpose="Add reference photos",filled=true,busy=busy,label="Add (${images.size}/$MAX_REFERENCES)",
+                        modifier=Modifier.onFocusChanged { if(it.isFocused && detent==0) detent=1 }.conveyGateLocation(photosGate),onInvoke={
+                        if(images.size>=MAX_REFERENCES) { status="At most $MAX_REFERENCES references.";return@TouchAct }
                         begin("Importing references")
                         selectImages { result ->
                             busy=false
@@ -337,10 +338,9 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                 }
                             }.onFailure { status=it.message ?: "Image import failed." }
                         }
-                    }) { Text("Add (${images.size}/$MAX_REFERENCES)") }
-                    TouchTextButton(enabled=images.size>1,onClick={playing=!playing;showMesh=false}) {
-                        Text(if(playing) "Pause" else "Play")
-                    }
+                    })
+                    if(images.size>1) TouchAct(purpose="Play or pause the reference views",label=if(playing) "Pause" else "Play",
+                        onInvoke={playing=!playing;showMesh=false})
                 }
                 if(images.isNotEmpty()) PhotoStrip(images,selected,busy,bitmap,
                     onSelect={ selected=it;playing=false;showMesh=false },onMove=moveImage,onRemove={ if(!busy) removeImage(it) },
@@ -349,53 +349,51 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                 if(flagged.isNotEmpty()) {
                     Text("Possible adjacent-image fragments: "+flagged.joinToString { it.name },
                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
-                    TouchTextButton(enabled=!busy,onClick={playing=false;showMesh=false;selected=flagged.first()}) {
-                        Text("Review first flagged reference")
-                    }
+                    TouchAct(purpose="Review the first flagged reference",busy=busy,label="Review first flagged reference",
+                        onInvoke={playing=false;showMesh=false;selected=flagged.first()})
                 }
                 selected?.let { image ->
                     val fragments=edgeFragments[image]
                     if(fragments!=null && fragments.count>0) {
                         Text("${fragments.count} small detached edge fragments in ${image.name}.")
-                        TouchButton(filled=false,enabled=!busy,onClick={
+                        TouchAct(purpose="Remove the detached edge fragments",busy=busy,label="Remove edge fragments",onInvoke={
                             val cleaned=removeEdgeFragments(image,fragments)
                             originalReferences=originalReferences+(cleaned to image)
                             images=images.map { if(it===image) cleaned else it }
                             selected=cleaned;playing=false;invalidate()
-                        }) { Text("Remove edge fragments") }
+                        })
                     }
                     originalReferences[image]?.let { original ->
-                        TouchTextButton(enabled=!busy,onClick={
+                        TouchAct(purpose="Restore the image before fragment removal",busy=busy,label="Undo fragment removal",onInvoke={
                             images=images.map { if(it===image) original else it }
                             originalReferences=originalReferences-image
                             selected=original;playing=false;invalidate()
-                        }) { Text("Undo fragment removal") }
+                        })
                     }
                 }
-                Text("Front view first, then adjacent overlapping views. Touch and hold a photo, then drag to reorder; swipe it up or down to remove.",
-                    style=MaterialTheme.typography.bodySmall)
+                Text("Front view first, then adjacent overlapping views.",style=MaterialTheme.typography.bodySmall)
                 val cropped=images.count { it.croppedForeground }
                 if(cropped>0) Text("$cropped reference images have foreground touching a crop boundary. Padding is excluded from fusion; missing details cannot be recovered from those views alone.",
                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
-                HorizontalDivider()
-                Text("Surface",style=MaterialTheme.typography.titleLarge)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("Sharper",style=MaterialTheme.typography.labelMedium)
-                    Text("Smoother",style=MaterialTheme.typography.labelMedium)
+                if(raw!=null) {
+                    HorizontalDivider()
+                    Text("Surface",style=MaterialTheme.typography.titleLarge)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        Text("Sharper",style=MaterialTheme.typography.labelMedium)
+                        Text("Smoother",style=MaterialTheme.typography.labelMedium)
+                    }
+                    TouchSlider(smoothing,{ if(!busy) smoothing=it },-1f..1f,steps=19,onFinished={ if(!busy) appliedSmoothing=smoothing },
+                        modifier=Modifier.conveyYield(if(shaping) ConveyYield.Indeterminate() else ConveyYield.Idle,
+                            MaterialTheme.colorScheme.primary.copy(alpha=.25f)))
                 }
-                TouchSlider(smoothing,{smoothing=it},-1f..1f,steps=19,enabled=raw!=null && !busy,onFinished={appliedSmoothing=smoothing})
-                Text(if(raw==null) "Generate a model to adjust its surface." else if(shaping) "Adjusting surface…"
-                    else "Smoothing is applied to the original surface, so it can be undone. Sharpening also amplifies noise.",
-                    style=MaterialTheme.typography.bodySmall)
                 Text("Rigging",style=MaterialTheme.typography.titleMedium)
                 Text(if(session==null && variants.isNotEmpty()) "Imported variants are ready to view and export. Run Colab again to create missing variants." else "Apply either rig after reconstruction. The unrigged model remains available.",
                     style=MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     for(mode in RigMode.entries) {
                         val available=mode!=RigMode.LEARNED || learnedReady
-                        TouchChip(selected=model!=null && activeVariant==mode,
-                            enabled=!busy && (mode in variants || (session!=null && available)),
-                            onClick={applyRig(mode)},label=when(mode){
+                        if(mode in variants || (session!=null && available)) TouchChip(selected=model!=null && activeVariant==mode,
+                            onClick={ if(!busy) applyRig(mode) },label=when(mode){
                                 RigMode.NONE->"Unrigged"
                                 RigMode.TEMPLATE->"Humanoid T-pose"
                                 RigMode.LEARNED->"SkinTokens"
@@ -405,16 +403,14 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                 if(!learnedReady && (session!=null || variants.isEmpty())) Text(if(nativeReady) "Install SkinTokens to apply the learned rig." else "SkinTokens requires a compatible native runtime.",style=MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Text("Reconstruction",style=MaterialTheme.typography.titleLarge)
-                TouchSwitchRow(automaticMask,{automaticMask=it;invalidate()},"Automatic foreground segmentation",!busy)
+                TouchSwitchRow(automaticMask,{ if(!busy) { automaticMask=it;invalidate() } },"Automatic foreground segmentation")
                 val cells=resolution.toInt()
                 Text("Mesh detail · $cells × $cells × $cells voxel grid",style=MaterialTheme.typography.titleMedium)
-                TouchSlider(resolution,{resolution=it;invalidate()},32f..96f,steps=7,enabled=!busy)
+                TouchSlider(resolution,{ if(!busy) { resolution=it;invalidate() } },32f..96f,steps=7)
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                     Text("Coarser / faster",style=MaterialTheme.typography.labelMedium)
                     Text("Finer / slower",style=MaterialTheme.typography.labelMedium)
                 }
-                Text("Divides the reconstruction volume into 3D cells. More cells can capture finer geometry but require more time and memory. This does not change image or texture resolution.",
-                    style=MaterialTheme.typography.bodySmall)
                 if(generationResult!="No model generated" || model!=null || session?.notes?.isNotEmpty()==true) {
                     HorizontalDivider()
                     Text("Result",style=MaterialTheme.typography.titleLarge)
@@ -426,20 +422,20 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                         style=MaterialTheme.typography.labelMedium) }
                 }
                 HorizontalDivider()
-                TouchButton(filled=false,modifier=Modifier.fillMaxWidth(),onClick={advanced=!advanced}) {
-                    Text(if(advanced) "Advanced ▾  models and Colab" else "Advanced ▸  models and Colab")
-                }
+                TouchAct(purpose="Show or hide models and Colab",modifier=Modifier.fillMaxWidth(),
+                    label=if(advanced) "Advanced ▾  models and Colab" else "Advanced ▸  models and Colab",
+                    onInvoke={advanced=!advanced})
                 if(advanced) {
                         Text("Models",style=MaterialTheme.typography.titleLarge)
                         ModelRow("DA3 Base","Depth and camera estimation · approximately 413 MB",
-                            if(installed) "Installed" else "Required",!busy,!busy,
+                            if(installed) "Installed" else "Required",true,busy,
                             {acquire("Downloading DA3",download)},{importGraph("Importing DA3",selectModel)})
                         ModelRow("U²-Net","Foreground segmentation · 4.57 MB",
-                            if(foregroundInstalled) "Installed" else "Optional",!busy,!busy,
+                            if(foregroundInstalled) "Installed" else "Optional",true,busy,
                             {acquire("Downloading U²-Net",downloadForeground)},{importGraph("Importing U²-Net",selectForeground)})
                         ModelRow("SkinTokens","Learned skeleton and skin weights · 1.25 GB",
                             if(!nativeReady) "Native runtime unavailable" else if(learnedReady) "Installed" else "Optional",
-                            !busy && nativeReady,!busy && nativeReady,
+                            nativeReady,busy,
                             {acquire("Downloading SkinTokens",downloadLearned)},{importGraph("Importing SkinTokens",selectLearned)})
                         if(!nativeReady) nativeIssue?.let { Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error) }
                     HorizontalDivider()
@@ -449,9 +445,9 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                 Text("Use your own Google account in the actual Colab notebook. Export an ordered job and upload it there. Local reconstruction remains available.",
                                     style=MaterialTheme.typography.bodySmall)
                                 Text("Remote rig variants (unrigged always included)",style=MaterialTheme.typography.labelMedium)
-                                TouchCheckRow(colabTemplate,{colabTemplate=it},"Humanoid T-pose",!busy)
-                                TouchCheckRow(colabLearned,{colabLearned=it},"SkinTokens",!busy)
-                                TouchButton(filled=false,enabled=!busy && images.size>=VIEW_COUNT,onClick={
+                                TouchSwitchRow(colabTemplate,{ if(!busy) colabTemplate=it },"Humanoid T-pose")
+                                TouchSwitchRow(colabLearned,{ if(!busy) colabLearned=it },"SkinTokens")
+                                TouchAct(purpose="Export the reference job for Colab",gate=photosGate,busy=busy,label="Export Colab job",onInvoke={
                                     val job=ColabJob(images.toList(),resolution.toInt(),automaticMask,colabTemplate,colabLearned)
                                     begin("Preparing Colab job")
                                     scope.launch {
@@ -465,7 +461,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                         catch(e:Exception) {busy=false;status=e.message ?: "Job export failed."}
                                         catch(e:OutOfMemoryError) {busy=false;status="Not enough memory to export job."}
                                     }
-                                }) { Text("Export Colab job") }
+                                })
                                 HorizontalDivider()
                                 Text("Live notebook",style=MaterialTheme.typography.titleSmall)
                                 Text(colabBrowserSurface?.description ?: if(desktop)
@@ -477,18 +473,18 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                         style=MaterialTheme.typography.bodySmall)
                                 }
                                 if(!desktop) {
-                                    TouchButton(filled=true,enabled=!busy,onClick={launchNotebook(ColabBrowserRequest.PANEL)}) {
-                                        Text(if(colabBrowserSurface==null)"Open Colab panel" else "Open Colab panel again")
-                                    }
+                                    TouchAct(purpose="Open the Colab notebook in a panel",filled=true,busy=busy,
+                                        label=if(colabBrowserSurface==null)"Open Colab panel" else "Open Colab panel again",
+                                        onInvoke={launchNotebook(ColabBrowserRequest.PANEL)})
                                 }
-                                TouchButton(filled=false,enabled=!busy,onClick={launchNotebook(ColabBrowserRequest.BROWSER)}) {
-                                    Text(if(desktop && colabBrowserSurface==null)"Open Colab notebook" else "Open in browser")
-                                }
+                                TouchAct(purpose="Open the Colab notebook in the browser",busy=busy,
+                                    label=if(desktop && colabBrowserSurface==null)"Open Colab notebook" else "Open in browser",
+                                    onInvoke={launchNotebook(ColabBrowserRequest.BROWSER)})
                                 if(colabBrowserSurface!=null) {
                                     Text("Browser launch is not a runtime connection. To resume a running notebook, use its existing browser tab.",
                                         style=MaterialTheme.typography.labelSmall)
                                 }
-                                TouchButton(filled=false,enabled=!busy,onClick={
+                                TouchAct(purpose="Import a Colab result file",busy=busy,label="Import Colab result",onInvoke={
                                     begin("Importing Colab result")
                                     importColabResult { result->
                                         busy=false;transfer=null
@@ -499,12 +495,13 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                             status="Result import failed: "+(it.message ?: "Invalid result.")
                                         }
                                     }
-                                }) { Text("Import Colab result") }
+                                })
                                 HorizontalDivider()
                                 Text("Google-authorized transfers · Experimental",style=MaterialTheme.typography.titleSmall)
                                 Text("Run the notebook's pairing cell first. Select its existing runtime below. No runtime is created or deleted by the app.",
                                     style=MaterialTheme.typography.bodySmall)
-                                TouchButton(filled=false,enabled=!busy,onClick={
+                                TouchAct(purpose="Authorize Google for Colab transfers",busy=busy,
+                                    label=if(colabTransfer==null)"Authorize Google" else "Authorize again / refresh runtimes",onInvoke={
                                     begin("Authorizing Google")
                                     try {
                                         authorizeColab { result->
@@ -532,31 +529,32 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                             }
                                         }
                                     } catch(e:Exception) {busy=false;status=e.message ?: "Google authorization unavailable."}
-                                }) { Text(if(colabTransfer==null)"Authorize Google" else "Authorize again / refresh runtimes") }
+                                })
                                 if(colabTransfer!=null) {
-                                    TouchTextButton(enabled=!busy,onClick={
+                                    TouchAct(purpose="Disconnect the Colab API",busy=busy,label="Disconnect API",onInvoke={
                                         colabTransfer=null;colabRuntime=null;colabRuntimes=emptyList()
                                         colabCode="";pairedCode=null;colabSnapshot=null;colabStatusError=null
                                         status="Disconnected from Colab API."
-                                    }) { Text("Disconnect API") }
+                                    })
                                     for(runtime in colabRuntimes) {
-                                        TouchChip(selected=colabRuntime==runtime,enabled=!busy,onClick={
-                                            colabRuntime=runtime;pairedCode=null;colabSnapshot=null;colabStatusError=null
+                                        TouchChip(selected=colabRuntime==runtime,onClick={
+                                            if(!busy) { colabRuntime=runtime;pairedCode=null;colabSnapshot=null;colabStatusError=null }
                                         },label=runtime.name+" · "+runtime.description)
                                     }
                                     OutlinedTextField(value=colabCode,onValueChange={
-                                        colabCode=it.trim().take(32);pairedCode=null;colabSnapshot=null;colabStatusError=null
-                                    },enabled=!busy,singleLine=true,label={Text("Notebook pairing code")})
-                                    TouchButton(filled=false,enabled=!busy && colabRuntime!=null && colabCode.length==32,onClick={
-                                        val client=colabTransfer ?: return@TouchButton
-                                        val runtime=colabRuntime ?: return@TouchButton
+                                        if(!busy) { colabCode=it.trim().take(32);pairedCode=null;colabSnapshot=null;colabStatusError=null }
+                                    },singleLine=true,label={Text("Notebook pairing code")})
+                                    if(colabRuntime!=null && colabCode.length==32) TouchAct(purpose="Verify the notebook pairing code",busy=busy,
+                                        label="Pair notebook",onInvoke={
+                                        val client=colabTransfer ?: return@TouchAct
+                                        val runtime=colabRuntime ?: return@TouchAct
                                         val code=colabCode
                                         transferColab("Verifying notebook pairing") {
                                             client.pair(runtime,code);pairedCode=code
                                             colabSnapshot=client.snapshot(runtime,code)
                                             "Notebook paired. "+colabSnapshot!!.state.label
                                         }
-                                    }) { Text("Pair notebook") }
+                                    })
                                     val paired=pairedCode==colabCode && pairedCode!=null && colabRuntime!=null
                                     colabStatusError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) }
                                     colabSnapshot?.let { observed->
@@ -567,45 +565,48 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                             Text("Cancellation requested; not yet confirmed.",style=MaterialTheme.typography.bodySmall)
                                         if(observed.resultAvailable) Text("A completed result is available.",style=MaterialTheme.typography.bodySmall)
                                     }
-                                    TouchButton(filled=false,enabled=!busy && paired,onClick={
-                                        val client=colabTransfer ?: return@TouchButton
-                                        val runtime=colabRuntime ?: return@TouchButton
-                                        val code=pairedCode ?: return@TouchButton
+                                    if(paired) TouchAct(purpose="Refresh the notebook status",busy=busy,label="Refresh notebook status",onInvoke={
+                                        val client=colabTransfer ?: return@TouchAct
+                                        val runtime=colabRuntime ?: return@TouchAct
+                                        val code=pairedCode ?: return@TouchAct
                                         transferColab("Checking notebook status") {
                                             colabSnapshot=client.snapshot(runtime,code)
                                             "Notebook status refreshed."
                                         }
-                                    }) { Text("Refresh notebook status") }
-                                    TouchButton(filled=true,enabled=!busy && paired && colabSnapshot?.canSubmit==true && images.size>=VIEW_COUNT,onClick={
-                                        val client=colabTransfer ?: return@TouchButton
-                                        val runtime=colabRuntime ?: return@TouchButton
-                                        val code=pairedCode ?: return@TouchButton
+                                    })
+                                    if(paired && colabSnapshot?.canSubmit==true) TouchAct(purpose="Send the reference job to the notebook",
+                                        filled=true,gate=photosGate,busy=busy,label="Send job to notebook",onInvoke={
+                                        val client=colabTransfer ?: return@TouchAct
+                                        val runtime=colabRuntime ?: return@TouchAct
+                                        val code=pairedCode ?: return@TouchAct
                                         val job=ColabJob(images.toList(),resolution.toInt(),automaticMask,colabTemplate,colabLearned)
                                         transferColab("Sending reference job to Colab") {
                                             client.upload(runtime,code,job)
                                             colabSnapshot=client.snapshot(runtime,code)
                                             "Job uploaded. Run the reconstruction cell in the paired notebook."
                                         }
-                                    }) { Text("Send job to notebook") }
-                                    TouchButton(filled=false,enabled=!busy && paired && colabSnapshot?.canCancel==true,onClick={
-                                        val client=colabTransfer ?: return@TouchButton
-                                        val runtime=colabRuntime ?: return@TouchButton
-                                        val code=pairedCode ?: return@TouchButton
+                                    })
+                                    if(paired && colabSnapshot?.canCancel==true) TouchAct(purpose="Request cancellation of the notebook job",
+                                        busy=busy,label="Cancel reconstruction job",onInvoke={
+                                        val client=colabTransfer ?: return@TouchAct
+                                        val runtime=colabRuntime ?: return@TouchAct
+                                        val code=pairedCode ?: return@TouchAct
                                         transferColab("Requesting job cancellation") {
                                             client.cancel(runtime,code)
                                             colabSnapshot=client.snapshot(runtime,code)
                                             "Cancellation requested. Refresh status for confirmation."
                                         }
-                                    }) { Text("Cancel reconstruction job") }
-                                    TouchButton(filled=false,enabled=!busy && paired && colabSnapshot?.resultAvailable==true,onClick={
-                                        val client=colabTransfer ?: return@TouchButton
-                                        val runtime=colabRuntime ?: return@TouchButton
-                                        val code=pairedCode ?: return@TouchButton
+                                    })
+                                    if(paired && colabSnapshot?.resultAvailable==true) TouchAct(purpose="Retrieve the completed notebook result",
+                                        busy=busy,label="Retrieve completed result",onInvoke={
+                                        val client=colabTransfer ?: return@TouchAct
+                                        val runtime=colabRuntime ?: return@TouchAct
+                                        val code=pairedCode ?: return@TouchAct
                                         transferColab("Retrieving Colab result") {
                                             acceptColabResult(client.download(runtime,code))
                                             "Colab result imported."
                                         }
-                                    }) { Text("Retrieve completed result") }
+                                    })
                                 }
                             }
                         }
@@ -632,8 +633,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 TouchChip(selected=texture,onClick={texture=!texture},label="Texture")
                                 TouchChip(selected=wire,onClick={wire=!wire},label="Wireframe")
-                                TouchChip(selected=skeleton && model.rig!=null,onClick={skeleton=!skeleton},
-                                    enabled=model.rig!=null,label="Rig")
+                                if(model.rig!=null) TouchChip(selected=skeleton,onClick={skeleton=!skeleton},label="Rig")
                             }
                         }
                     }
@@ -669,7 +669,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
 }
 
 @Composable
-private fun ModelRow(name:String,description:String,status:String,canDownload:Boolean,canImport:Boolean,
+private fun ModelRow(name:String,description:String,status:String,available:Boolean,busy:Boolean,
                      download:()->Unit,importModel:()->Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -678,9 +678,9 @@ private fun ModelRow(name:String,description:String,status:String,canDownload:Bo
                 Text(status,style=MaterialTheme.typography.labelMedium)
             }
             Text(description,style=MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
-                TouchButton(filled=false,enabled=canDownload,onClick=download){Text("Download")}
-                TouchButton(filled=false,enabled=canImport,onClick=importModel){Text("Import")}
+            if(available) Row(horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
+                TouchAct(purpose="Download $name",busy=busy,label="Download",onInvoke=download)
+                TouchAct(purpose="Import $name from a file",busy=busy,label="Import",onInvoke=importModel)
             }
         }
     }

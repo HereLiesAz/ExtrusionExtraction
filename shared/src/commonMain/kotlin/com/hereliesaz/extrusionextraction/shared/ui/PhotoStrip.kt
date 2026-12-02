@@ -75,8 +75,8 @@ internal fun PhotoStrip(images:List<ViewImage>,selected:ViewImage?,busy:Boolean,
                         },
                         onDragCancel={ dragging=null;dragX=0f })
                 }
-                .draggable(rememberDraggableState { swipe+=it },Orientation.Vertical,enabled=!busy,
-                    onDragStopped={ if(swipeDismisses(swipe,extent)) onRemove(image);swipe=0f }),
+                .draggable(rememberDraggableState { if(!busy) swipe+=it },Orientation.Vertical,
+                    onDragStopped={ if(!busy && swipeDismisses(swipe,extent)) onRemove(image);swipe=0f }),
                 horizontalAlignment=Alignment.CenterHorizontally) {
                 Box {
                     Image(remember(image){bitmap(image)},image.name,
@@ -85,7 +85,7 @@ internal fun PhotoStrip(images:List<ViewImage>,selected:ViewImage?,busy:Boolean,
                             .clickable(role=Role.Button,onClickLabel="Show ${image.name}") { onSelect(image) },
                         contentScale=ContentScale.Fit)
                     Box(Modifier.align(Alignment.TopEnd).size(Touch.badge)
-                        .clickable(enabled=!busy,role=Role.Button,onClickLabel="Remove ${image.name}") { onRemove(image) },
+                        .clickable(role=Role.Button,onClickLabel="Remove ${image.name}") { if(!busy) onRemove(image) },
                         contentAlignment=Alignment.Center) {
                         Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xCC000000)),contentAlignment=Alignment.Center) {
                             Text("✕",color=Color.White,style=MaterialTheme.typography.labelLarge)

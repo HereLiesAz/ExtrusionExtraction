@@ -25,8 +25,8 @@ Large renders only (6-9) via CLI: identical to the earlier four-view run (64 -> 
 GitHub's alert API is not readable from the agent session (403). The Gradle build classpath (AGP 8.7.3) was resolved
 and checked against OSV instead: 60 advisories (3 critical, 22 high, 32 moderate, 2 low) across 14 artifacts, all
 transitive build-tool dependencies (netty, bouncycastle, guava, protobuf, jose4j, jdom2, commons-compress).
-`buildscript` constraints in the root `build.gradle.kts` raise them to fixed releases. Remaining: kotlin-gradle-plugin
-2.1.21 (fixed only in 2.4.20-Beta1; not upgraded). Revisit the constraints when AGP is upgraded.
+`buildscript` constraints in the root `build.gradle.kts` raise them to fixed releases. Remaining at the time: kotlin-gradle-plugin
+2.1.21 (fixed only in 2.4.20-Beta1); the Kotlin 2.4.21 update below resolves it. The constraints were written against AGP 8.7.3 and should be re-checked against 9.5.3.
 Verified: `:androidApp:assembleDebug` and `:shared:desktopTest` (98 tests) pass; headless tests pass.
 
 Proof the constraints reach the plugin class loader (not just `buildEnvironment`): `scripts/plugin-classpath-probe.init.gradle.kts`
@@ -234,6 +234,21 @@ Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.
 - [x] 4. Spinners and progress bars become `ConveyYield`; narrated gestures and the blocked hint removed
 - [x] 5. `ConveyanceTest`; touch test still 0 of 37 and 0 of 36 under 48dp
 - [x] 6. Photo removal: `ConveyReversal` residue in place of the status-line Undo (restore on tap, final after 4 s; tested)
-- [ ] 7. Remaining `enabled=` controls under Advanced and Colab: gates and offers, or removal where the state is a fact not an act
+- [x] 7. Remaining `enabled=` controls converted: `TouchAct` offers with gates and busy no-ops, absent where nothing exists to act on; `ConveyChip`/`ConveySwitch` replace Material chips and switches via a patched `convey` (`c91ef3e`); explanatory text removed (surface hint, mesh-detail paragraph, gesture instructions); source guard `noControlIsEverDisabled`
 - [x] 8. Sheet motion declared through the convey grammar (`reveal`) instead of raw springs; tested. Fling inertia is physics (`decayedVelocity`), not a meaning, and stays as is
 - [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)
+- [ ] 10. Chip/switch colour patch offered on `convey` `main` as HereLiesAz/convey#38 (draft; not compilable here, AGP 9.5.3 unresolved, so its CI is the check). Repin this app to a release tag when one carries it
+
+## Toolchain update (Kotlin 2.4.21)
+
+Request: "Update kotlin"; scope chosen: everything including AGP 9.5.3, matching `convey` main.
+
+- [x] 1. Gradle 9.9.3; Kotlin 2.4.21 (`shared`, `headless`, `webApp`, root plugins); Compose 1.12.2; AGP 9.5.3
+- [x] 2. `shared` moves to `com.android.kotlin.multiplatform.library`; `androidApp` drops `kotlin("android")`; compileSdk 37
+- [x] 3. Native SkinTokens CMake build relocated from `shared` to `androidApp` (the KMP library plugin has no NDK support)
+- [x] 4. App pinned to `convey` main (`691365e6`); the 0.5.1-based pin is gone
+- [x] 5. `:shared:desktopTest` 179 tests, 0 failures; `:desktopApp:compileKotlin`; `:androidApp` configures (task listing resolves); `./gradlew -p headless test` and `-p webApp compileKotlinJs` pass on Kotlin 2.4.21
+- [x] 6. Android: with the SDK installed here (platform 37, build-tools 37), `:androidApp:assembleDebug` builds a 123 MB APK on Kotlin 2.4.21 / AGP 9.5.3 with convey main. With `-PskinTokensSource` set, AGP 9 registers the CMake tasks for arm64-v8a and x86_64 in `:androidApp` and fetches NDK 28.2. The C++ compile itself is not run: the pinned SkinTokens sources live in a repository outside this session's scope. On a device: untested
+- [x] 7. Root `buildscript` constraints re-checked against AGP 9.5.3: `buildEnvironment` resolves 117 artifacts with the constraints applied and OSV reports 0 advisories (the query was confirmed to flag known-bad versions). Constraints kept as they are
+
+- [x] CodeQL `Analyze (java-kotlin)` autobuild (`./gradlew assemble` on a JDK 17 daemon) failed on AGP 9 lint ("daemon is running on Java 17, but the project is compiled for Java 21"); `androidApp` now sets `lint { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }`. Verified: `assemble --dry-run` under JDK 17 resolves the task graph. CI result pending.
