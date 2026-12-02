@@ -73,17 +73,21 @@ class Mesh(val vertices: List<Vec3>, val colors: List<Vec3>, val indices: IntArr
 internal fun linear(c: Int): Float { val v=c/255f; return if(v<=.04045f) v/12.92f else ((v+.055f)/1.055f).pow(2.4f) }
 
 /** Fusion tolerances for real calibrations. DA3 depth and pose disagree between views by a few voxels,
- * and its depth at silhouette edges mixes foreground and background. Measured on a nine-image capture:
- * hard single-view carving plus thin truncation shattered the surface into dozens of fragments.
+ * and its depth at silhouette edges mixes foreground and background. On one nine-image capture, hard single-view carving
+ * plus thin truncation shattered the surface into dozens of fragments. That capture's calibrated views are not in this
+ * repository and the diagnosis (offline, recorded in tasks/todo.md) has no script here; what a test can pin is the synthetic
+ * equivalent in FusionTest (flying edge pixels, per-view depth biases, silhouette shifts), which fails on the old fusion.
  */
 internal const val FUSION_EDGE_ERODE_PX = 4          // foreground pixels this close to the silhouette edge give no depth
 internal const val FUSION_DEPTH_JUMP = .03f          // depth range over 5x5 above this fraction of depth marks an edge
 internal const val FUSION_CARVE_TOLERANCE_PX = 8     // a pixel carves only if no foreground lies within this radius
 internal const val FUSION_CARVE_VOTES = 2            // views that must agree before a voxel is carved away
+/** Half-width of the truncation band, in voxels: each view's signed distance is clamped to plus or minus this, so views are
+ * averaged only inside the band, and a sample further behind the surface than this contributes nothing. */
 internal const val FUSION_TRUNCATION_VOXELS = 6
 /** Surface vertices stay this far (fraction of a voxel edge) from grid corners, so neighbouring triangles
  * never collapse to near-zero area (which dropped them and left pinholes surface repair then rejected). */
-internal const val FUSION_MIN_EDGE_T = .05f      // surface thickness, in voxels, over which views are averaged
+internal const val FUSION_MIN_EDGE_T = .05f
 
 /** Per-view pixel classes for fusion. [geometry]: trustworthy depth. [background]: confidently outside the subject. */
 internal class FusionMask(val geometry: BooleanArray, val background: BooleanArray)
@@ -154,10 +158,17 @@ internal fun fillEnclosedCavities(field: FloatArray, n: Int, checkpoint: () -> U
     for(i in field.indices) if(field[i]>=0f && !reached[i]) field[i]=-1f
 }
 
-/** Passes of the [1,2,1]/4 field blur before meshing (sigma about .7 voxel per pass). Measured on a synthetic figure with
- * known geometry and 0.4% depth noise: face-normal roughness fell from 26.7 to 9.0 degrees and RMS surface error from 6.9 to
- * 6.1 mm with one pass. Two passes smooth further but erase thin parts (volume .86 -> .79 on real captures); none leaves the
- * grid's stair-stepping.
+/** Passes of the [1,2,1]/4 field blur before meshing (sigma about .7 voxel per pass). One light pass ships. The blur lowers
+ * face-normal roughness and leaves the fused extents essentially where they were; FusionTest
+ * .fieldBlurMakesTheFusedSurfaceSmootherWithoutChangingItsShape pins both on a synthetic ellipsoid (width and depth within
+ * .015 of the unblurred surface's, height within .03).
+ *
+ * It does remove volume, and that is intended: fusion inflates surfaces by about three voxels near silhouettes, and the blur
+ * trims part of that. The offline record in tasks/todo.md (a Python experiment outside this repository, so not reproducible
+ * here) has one pass lowering world-unit volume by about 22% on the real nine-image views (0.00046 to 0.00036) and about 16%
+ * on the four-large-view set, while on a synthetic figure with known geometry it took volume over truth from 1.52 to 1.38,
+ * toward the truth. More passes smooth further and would erase thin parts, but no measurement of that is kept, so none is
+ * claimed; none leaves the grid's stair-stepping.
  */
 internal const val FUSION_SMOOTH_PASSES = 1
 
@@ -189,10 +200,13 @@ internal fun smoothField(field: FloatArray, n: Int, passes: Int, checkpoint: () 
     }
 }
 
-/** Components with fewer faces than this fraction of the largest are fusion dust, not parts. */
+/** A component is kept only if it has more than floor(this fraction x the largest component's face count) faces; a component
+ * at or below that count is fusion dust, not a part. */
 internal const val FUSION_MIN_FRAGMENT_FRACTION = .01f
 
-/** Drop floating dust left by noisy calibration and renumber the surviving vertices.
+/** Drop floating dust left by noisy calibration and renumber the surviving vertices. A component survives only if it has more
+ * than floor([FUSION_MIN_FRAGMENT_FRACTION] x the largest component's faces) faces (so a mesh whose largest component has under
+ * 100 faces drops nothing).
  * Returns the vertex indices kept (old index per new vertex) and the remapped triangles.
  */
 internal fun dropFloatingFragments(vertexCount: Int, triangles: IntArray): Pair<IntArray, IntArray> {
@@ -215,10 +229,24 @@ internal fun dropFloatingFragments(vertexCount: Int, triangles: IntArray): Pair<
     return kept.toIntArray() to out.toIntArray()
 }
 
+/** Low and high bound of [values] with the lowest and highest 1% (by count, rounded down) ignored: the elements at sorted
+ * positions size/100 and size-1-size/100. A few stray samples, such as a flying pixel that survived the edge filters, then
+ * cannot stretch the voxel grid; with fewer than 100 values nothing is ignored and this is the minimum and maximum.
+ */
+internal fun trimmedBounds(values: List<Float>): Pair<Float,Float> {
+    require(values.isNotEmpty())
+    val sorted=values.sorted()
+    return sorted[sorted.size/100] to sorted[sorted.size-1-sorted.size/100]
+}
+
 /** Confidence-weighted projective TSDF fusion, with transparent silhouette carving.
  * A bounded voxel grid controls memory use equally on Android and desktop. Marching
  * tetrahedra shares indexed edge vertices, avoiding per-view disconnected surfaces.
  * Unknown space is not treated as observed occupied volume.
+ * The grid is sized from [trimmedBounds] of the sampled foreground depth points, per axis: the extreme 1% at each end is
+ * ignored when placing the grid, so a few stray samples do not shrink every real part into a few voxels. The longest trimmed
+ * extent spans resolution-6 voxels (a three-voxel margin each side, whose outermost layer is always left empty); a part that sticks out beyond the trimmed bounds and that
+ * margin is clipped by the grid, not recovered.
  * The returned calibration frame retains the exact inverse of mesh normalization.
  */
 fun fuse(views: List<CameraView>, resolution: Int = 72, smoothPasses: Int = FUSION_SMOOTH_PASSES,
@@ -231,11 +259,8 @@ fun fuse(views: List<CameraView>, resolution: Int = 72, smoothPasses: Int = FUSI
         if(masks[vi].geometry[i]) v.world(x,y,v.depth[i]).let { if(it.finite()) samples.add(it) }
     }
     require(samples.size>=32) { "Insufficient valid foreground depth." }
-    fun limits(values: List<Float>): Pair<Float,Float> {
-        val s=values.sorted()
-        return s[s.size/100] to s[s.size-1-s.size/100]
-    }
-    val (lx,hx)=limits(samples.map { it.x }); val (ly,hy)=limits(samples.map { it.y }); val (lz,hz)=limits(samples.map { it.z })
+    val (lx,hx)=trimmedBounds(samples.map { it.x }); val (ly,hy)=trimmedBounds(samples.map { it.y })
+    val (lz,hz)=trimmedBounds(samples.map { it.z })
     val span=max(hx-lx,max(hy-ly,hz-lz))
     require(span.isFinite() && span>1e-6f) { "Degenerate reconstruction bounds." }
     val n=resolution+1

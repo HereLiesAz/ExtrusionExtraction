@@ -31,7 +31,7 @@ class DetailNormalsTest {
         val normal=depthNormals(view{_,_->2f},3f)
         val i=(250*n+250)*3
         assertEquals(0f,normal[i],1e-5f);assertEquals(0f,normal[i+1],1e-5f);assertEquals(-1f,normal[i+2],1e-5f)
-        // z grows with x: the surface leans away to the right, so its normal tilts toward -x.
+        // z grows with x: the surface recedes to the right, so its camera-facing normal tilts toward +x (and still toward -z).
         val ramp=depthNormals(view{x,_->2f+.002f*x},3f)
         assertTrue(ramp[i]>0f && ramp[i+2]<0f)
     }

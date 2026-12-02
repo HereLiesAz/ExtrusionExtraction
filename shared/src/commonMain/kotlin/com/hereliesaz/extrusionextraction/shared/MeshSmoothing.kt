@@ -5,8 +5,10 @@ import kotlin.math.sqrt
 
 private const val TAUBIN_LAMBDA = .5f
 private const val TAUBIN_MU = -.53f
-/** Taubin iterations at full smoothing. Measured on a synthetic figure with known geometry: 12 passes cut face-normal
- * roughness by a third without changing volume (1.538 -> 1.542 of truth), where plain Laplacian smoothing shrank it. */
+/** Taubin iterations at full smoothing. Taubin's lambda|mu pair is used rather than plain Laplacian smoothing because the
+ * latter shrinks the surface. What the repository pins is MeshSmoothingTest.smoothingReducesRoughnessWithoutShrinkingTheVolume:
+ * on a synthetic noisy sphere, full smoothing takes face-normal roughness below 0.7 of the raw value with volume within 5%.
+ * The count itself was tuned offline on a figure that is not in this repository; no figure from that run is claimed. */
 private const val SMOOTH_ITERATIONS = 12
 private const val SHARPEN_BASE_ITERATIONS = 6
 
