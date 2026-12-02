@@ -21,15 +21,15 @@ kotlin {
             api(compose.foundation)
             implementation(compose.material3)
             // Conveyance design system: convey main (Kotlin 2.4 / Compose 1.12), including the chip and switch colour parameters.
-            implementation("com.github.HereLiesAz.convey:convey:691365e6")
+            implementation(libs.convey)
             api(compose.ui)
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
         }
         commonTest.dependencies { implementation(kotlin("test")) }
         val androidMain by getting {
             kotlin.srcDir("src/jvmShared/kotlin")
-            dependencies { implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0") }
+            dependencies { implementation(libs.onnxruntime.android) }
         }
         val desktopTest by getting {
             dependencies {
@@ -40,7 +40,7 @@ kotlin {
         }
         val desktopMain by getting {
             kotlin.srcDir("src/jvmShared/kotlin")
-            dependencies { implementation("com.microsoft.onnxruntime:onnxruntime:1.22.0") }
+            dependencies { implementation(libs.onnxruntime) }
         }
     }
 }

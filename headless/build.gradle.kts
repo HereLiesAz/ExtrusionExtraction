@@ -1,6 +1,6 @@
 // Standalone JVM build: no Android SDK, Compose plugin or desktop window dependencies.
 plugins {
-    kotlin("jvm") version "2.4.21"
+    alias(libs.plugins.kotlin.jvm)
     application
 }
 kotlin {
@@ -23,9 +23,9 @@ val colabCudaRuntime by configurations.creating {
     isTransitive = false
 }
 dependencies {
-    colabCudaRuntime("com.microsoft.onnxruntime:onnxruntime_gpu:1.22.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    implementation("com.microsoft.onnxruntime:onnxruntime:1.22.0")
+    colabCudaRuntime(libs.onnxruntime.gpu)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.onnxruntime)
     testImplementation(kotlin("test"))
 }
 application {

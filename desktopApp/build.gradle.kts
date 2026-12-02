@@ -9,8 +9,8 @@ kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation(libs.kotlinx.coroutines.swing)
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(kotlin("test"))
 }
 val state = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }

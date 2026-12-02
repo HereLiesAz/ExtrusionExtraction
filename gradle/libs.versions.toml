@@ -1,0 +1,40 @@
+# Single source of truth for dependency and plugin versions. Used by the root build and, through
+# `versionCatalogs { create("libs") { from(files("../gradle/libs.versions.toml")) } }` in their own
+# settings.gradle.kts, by the separate headless/ and webApp/ builds.
+[versions]
+kotlin = "2.4.21"
+agp = "9.5.3"
+compose = "1.12.2"
+coroutines = "1.10.2"
+serialization = "1.8.1"
+onnxruntime = "1.22.0"
+# convey (Conveyance design system) is consumed from JitPack at an exact commit. To repin, change this ONE
+# line to the full 40-character commit SHA, then regenerate gradle/verification-metadata.xml (see
+# docs/ARCHITECTURE.md, "Dependency verification"). Short SHAs are rejected on purpose: a short ref can
+# become ambiguous and JitPack builds each distinct ref string separately.
+convey = "691365e6c363708097ae6ea559f9b3bf063b69f9"
+activity-compose = "1.10.1"
+androidx-browser = "1.8.0"
+play-services-auth = "22.0.0"
+
+[libraries]
+convey = { module = "com.github.HereLiesAz.convey:convey", version.ref = "convey" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlin-dom-api-compat = { module = "org.jetbrains.kotlin:kotlin-dom-api-compat", version.ref = "kotlin" }
+onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
+onnxruntime-gpu = { module = "com.microsoft.onnxruntime:onnxruntime_gpu", version.ref = "onnxruntime" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "androidx-browser" }
+play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "play-services-auth" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose = { id = "org.jetbrains.compose", version.ref = "compose" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }

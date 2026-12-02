@@ -49,8 +49,8 @@ android {
 kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":shared"))
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.browser:browser:1.8.0")
-    implementation("com.google.android.gms:play-services-auth:22.0.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.browser)
+    implementation(libs.play.services.auth)
+    implementation(libs.kotlinx.coroutines.android)
 }

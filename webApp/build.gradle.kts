@@ -1,4 +1,4 @@
-plugins { kotlin("multiplatform") version "2.4.21" }
+plugins { alias(libs.plugins.kotlin.multiplatform) }
 kotlin {
     js(IR) {
         browser {
@@ -12,9 +12,9 @@ kotlin {
             // App.kt and everything under ui/ is Compose; the browser workspace is DOM-only.
             kotlin.exclude("**/App.kt","**/ui/**")
             dependencies {
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
-                implementation("org.jetbrains.kotlin:kotlin-dom-api-compat:2.4.21")
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.serialization.json)
+                implementation(libs.kotlin.dom.api.compat)
             }
         }
         val jsTest by getting {
