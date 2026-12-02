@@ -248,5 +248,5 @@ Request: "Update kotlin"; scope chosen: everything including AGP 9.5.3, matching
 - [x] 3. Native SkinTokens CMake build relocated from `shared` to `androidApp` (the KMP library plugin has no NDK support)
 - [x] 4. App pinned to `convey` main (`691365e6`); the 0.5.1-based pin is gone
 - [x] 5. `:shared:desktopTest` 179 tests, 0 failures; `:desktopApp:compileKotlin`; `:androidApp` configures (task listing resolves); `./gradlew -p headless test` and `-p webApp compileKotlinJs` pass on Kotlin 2.4.21
-- [ ] 6. Android compile, APK packaging and the relocated native build: not verifiable here (no Android SDK or NDK)
-- [ ] 7. Root `buildscript` dependency constraints (security advisories) were written for AGP 8.7.3; re-check them against AGP 9.5.3's classpath
+- [x] 6. Android: with the SDK installed here (platform 37, build-tools 37), `:androidApp:assembleDebug` builds a 123 MB APK on Kotlin 2.4.21 / AGP 9.5.3 with convey main. With `-PskinTokensSource` set, AGP 9 registers the CMake tasks for arm64-v8a and x86_64 in `:androidApp` and fetches NDK 28.2. The C++ compile itself is not run: the pinned SkinTokens sources live in a repository outside this session's scope. On a device: untested
+- [x] 7. Root `buildscript` constraints re-checked against AGP 9.5.3: `buildEnvironment` resolves 117 artifacts with the constraints applied and OSV reports 0 advisories (the query was confirmed to flag known-bad versions). Constraints kept as they are
