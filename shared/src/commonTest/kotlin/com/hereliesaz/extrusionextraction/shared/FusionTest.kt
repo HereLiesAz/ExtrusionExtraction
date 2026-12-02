@@ -86,6 +86,9 @@ class FusionTest {
         return faces.values.sortedDescending()
     }
     private fun extent(mesh:Mesh,axis:(Vec3)->Float):Float = mesh.vertices.maxOf(axis)-mesh.vertices.minOf(axis)
+    /** Extent in the units the cameras were built in. [fuse] normalises the mesh to height 1, so the mesh's own Y extent is 1 by
+     * construction and says nothing; the real size is the normalised extent times [ReconstructionFrame.height]. */
+    private fun metric(surface:ReconstructedSurface,axis:(Vec3)->Float):Float = extent(surface.mesh,axis)*surface.frame.height
 
     private val azimuths=listOf(0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0)
 
@@ -93,10 +96,12 @@ class FusionTest {
         val surface=fuse(azimuths.map { render(it) },48)
         val sizes=components(surface.mesh);val total=sizes.sum()
         assertTrue(sizes.first()>=total*.98,"Expected one surface, got components $sizes")
-        // Height is normalised to 1; the ellipsoid is 0.4 wide and 0.3 deep for 0.7 tall.
-        assertEquals(1f,extent(surface.mesh){it.y},.001f)
-        assertEquals(.4f/.7f,extent(surface.mesh){it.x},.1f)
-        assertEquals(.3f/.7f,extent(surface.mesh){it.z},.1f)
+        // The mesh is normalised to height 1 (so its Y extent is 1 whatever fuse recovered); the recovered size is in the frame.
+        // The ellipsoid is 0.4 wide, 0.3 deep and 0.7 tall. Measured on this fixture: 0.403 x 0.298, and 0.647 tall, because
+        // fusion drops depth within FUSION_EDGE_ERODE_PX of the silhouette, which shortens the poles.
+        assertEquals(.7f,surface.frame.height,.07f)
+        assertEquals(.4f,metric(surface){it.x},.015f)
+        assertEquals(.3f,metric(surface){it.z},.015f)
     }
 
     // Per-view depth errors of a couple of voxels, as DA3 shows between near-identical viewpoints.
@@ -106,8 +111,10 @@ class FusionTest {
         val surface=fuse(azimuths.map { render(it,edgeGarbagePixels=3) },48)
         val sizes=components(surface.mesh)
         assertTrue(sizes.first()>=sizes.sum()*.95,"Edge artefacts split the surface into $sizes")
-        assertEquals(.4f/.7f,extent(surface.mesh){it.x},.12f)
-        assertEquals(.3f/.7f,extent(surface.mesh){it.z},.12f)
+        // Measured 0.406 x 0.299 and 0.694 tall; a stretched surface would be far outside these bounds.
+        assertEquals(.7f,surface.frame.height,.07f)
+        assertEquals(.4f,metric(surface){it.x},.02f)
+        assertEquals(.3f,metric(surface){it.z},.02f)
     }
 
     @Test fun inconsistentDepthBiasesStillGiveOneSurface() {
@@ -128,10 +135,12 @@ class FusionTest {
     @Test fun fieldBlurMakesTheFusedSurfaceSmootherWithoutChangingItsShape() {
         // Depth noise of the size DA3 shows would otherwise be meshed as-is.
         val views=azimuths.mapIndexed { i,a -> render(a,depthBias=biases[i]) }
-        val raw=fuse(views,48,smoothPasses=0).mesh;val blurred=fuse(views,48).mesh
-        assertTrue(faceNormalRoughness(blurred)<faceNormalRoughness(raw),
-            "roughness ${faceNormalRoughness(raw)} -> ${faceNormalRoughness(blurred)}")
-        assertEquals(extent(raw){it.x},extent(blurred){it.x},.05f)
-        assertEquals(extent(raw){it.z},extent(blurred){it.z},.05f)
+        val raw=fuse(views,48,smoothPasses=0);val blurred=fuse(views,48)
+        assertTrue(faceNormalRoughness(blurred.mesh)<faceNormalRoughness(raw.mesh),
+            "roughness ${faceNormalRoughness(raw.mesh)} -> ${faceNormalRoughness(blurred.mesh)}")
+        // Compared in real units: the normalised mesh would hide a height change entirely.
+        assertEquals(metric(raw){it.x},metric(blurred){it.x},.015f)
+        assertEquals(metric(raw){it.z},metric(blurred){it.z},.015f)
+        assertEquals(raw.frame.height,blurred.frame.height,.03f)
     }
 }
