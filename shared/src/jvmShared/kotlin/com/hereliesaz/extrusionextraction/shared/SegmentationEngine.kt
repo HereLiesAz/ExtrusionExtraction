@@ -41,6 +41,7 @@ suspend fun segmentForeground(model:File,images:List<ViewImage>,device:OnnxDevic
     if(images.all(::hasForegroundMask)) return images
     require(model.isFile) { "Download the foreground model, or disable automatic masking." }
     val context=currentCoroutineContext()
+    verifyInstalledSegmentation(model) { context.ensureActive() }
     val env=OrtEnvironment.getEnvironment()
     return OrtSession.SessionOptions().use { options ->
         options.configureReconstruction(device)

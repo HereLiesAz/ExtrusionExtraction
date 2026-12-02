@@ -143,6 +143,9 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     val progress=adjustments.wrap(reportProgress)
     viewWindows(images.size) // validates the reference count before any model work
     val context=currentCoroutineContext()
+    // The models folder is user-writable: re-check the graph's digest (cached by size and mtime) before ORT opens it.
+    progress("Verifying DA3 model")
+    verifyInstalledDepthModel(model) { context.ensureActive() }
     // Keep original RGB for DA3 pose estimation; use the learned alpha only for geometry.
     progress("ONNX execution provider: "+acceleration.onnx.name)
     val masked=if(automaticMask) segmentForeground(segmentationFile(model),images,acceleration.onnx,progress) else images
