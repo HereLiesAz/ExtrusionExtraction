@@ -252,3 +252,123 @@ Request: "Update kotlin"; scope chosen: everything including AGP 9.5.3, matching
 - [x] 7. Root `buildscript` constraints re-checked against AGP 9.5.3: `buildEnvironment` resolves 117 artifacts with the constraints applied and OSV reports 0 advisories (the query was confirmed to flag known-bad versions). Constraints kept as they are
 
 - [x] CodeQL `Analyze (java-kotlin)` autobuild (`./gradlew assemble` on a JDK 17 daemon) failed on AGP 9 lint ("daemon is running on Java 17, but the project is compiled for Java 21"); `androidApp` now sets `lint { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }`. Verified: `assemble --dry-run` under JDK 17 resolves the task graph. CI result pending.
+
+## Audit remediation (every finding in the six audits of main @ 2032d55)
+
+Request: "Absolutely everything in these audits needs to be fixed." Source: Glee (geometry, engines/I-O, build/docs/tests, UI slop), Artisan (design), Advocate (UX/a11y). Report: scratchpad `AUDIT.md`. Workstreams: W1 geometry, W2 engines/IO/security/Colab, W3 build/docs/hygiene/licence, W4 web, W5 app state/lifecycle/cancel, W6 UI system + redesign + a11y, W7 desktop/android platform, W8 convey upstream.
+
+### W1 Geometry / mesh (shared commonMain + tests)
+- [ ] G1 smoothing acceptance rejects per-face normal flips (fold-overs) + test
+- [ ] G2 `ModelPacketReader` validation branches each tested with messages (weights, joint names, parent order, atlas size, PNG header, UV range, colour range, flags, readUTF bounds)
+- [ ] G3 `MeshRepair` hole-cap guard tests (>32 edges, non-planar, non-convex, degenerate, non-orientable, ambiguous)
+- [ ] G4 refinement log truthful when `refineBends` skips (return a result flag, log skipped)
+- [ ] G5 `alignWindows` catches only an alignment-specific exception
+- [ ] G6 `readModelPacket` `external` required, no default
+- [ ] G7 external packet coordinate bound (+test)
+- [ ] G8 `Vec3.unit()` no silent (0,1,0) for degenerates; callers handle
+- [ ] G9 `MeshSmoothingTest` fixture true poles; moved-vertex assertion
+- [ ] G10 tautological/weak tests tightened (FusionTest height, BendRefinement no-op, WindowAlignment messages, AdaptiveSimplify winding)
+- [ ] G11 KDoc/comment rot (Geometry 80/186-202, MeshSmoothing 15, Rig 8, WindowAlignment 108, DetailNormalsTest 34)
+- [ ] G12 measured KDoc figures: reproducible script or reworded
+- [ ] G13 `simplifySurface` break when a pass collapses nothing
+- [ ] G14 `fuse` percentile trimming documented
+- [ ] G15 `writeGlb` children O(J) not O(J^2)
+- [ ] G16 `faceNormalRoughness` dead in production: moved to test scope or documented as measure
+
+### W2 Engines / IO / security / Colab
+- [ ] E1 EEJ1 v2 carries bounds, sourceMask, croppedForeground (+round-trip test, old version rejected)
+- [ ] E2 EER1: Colab packet strips normal map (or versioned field) + writer/reader test with relief atlas
+- [ ] E3 model integrity verified at load (DA3, U2-Net)
+- [ ] E4 notebook: pinned default VERSION + SHA-256 cross-check against SHA256SUMS; notebook URL pinned to tag
+- [ ] E5 stale temp/part/skintokens/ee-reconstruction sweep at startup; deletion in shutdown hook; 700 perms
+- [ ] E6 cancellation checkpoints + Range resume + progress for DA3/U2-Net downloads and Colab transfer
+- [ ] E7 Colab runtime host allowlist narrowed
+- [ ] E8 one models-folder constant for desktop + headless
+- [ ] E9 save: confirm overwrite after extension, atomic write
+- [ ] E10 dev-mode worker inherits native-library properties
+- [ ] E11 desktop `decodeReference` single implementation
+- [ ] E12 unused 3-arg `segmentForeground` removed
+- [ ] E13 SkinTokens `installed()` verifies checksum, offers reinstall
+- [ ] E14 Android SkinTokens in-process memory risk: guard/doc + low-memory failure message
+- [ ] E15 EXIF orientation on Android + desktop
+- [ ] E16 HEIC decode on desktop or per-file message
+- [ ] E17 web CSP
+- [ ] E18 TOCTOU doc for SkinTokens verify-then-open
+
+### W3 Build / docs / hygiene / licence
+- [ ] B1 LICENSE + THIRD_PARTY_NOTICES (ORT, convey, Azrienoch OFL text, Compose/Skiko, GGML, SkinTokens) packaged in installers + Colab worker
+- [ ] B2 `jdk.crypto.ec` in desktop modules
+- [ ] B3 README prerequisites (JDK 21, SDK 37; JDK 17 headless only)
+- [ ] B4 regenerate wrapper jar for 9.9.3 + `distributionSha256Sum`
+- [ ] B5 version catalog; one Kotlin/coroutines/serialization/ORT version source
+- [ ] B6 `kotlin-js-store/yarn.lock` committed
+- [ ] B7 convey pin full SHA / release tag; JitPack content narrowed; verification metadata where feasible
+- [ ] B8 plugin-classpath probe re-run on AGP 9.5.3 and recorded
+- [ ] B9 stale docs/todo/.version-state.json (WEB.md deploy, "CI pending", unticked items, 98-tests, AGP 8.7.3)
+- [ ] B10 BUILD number reaches versionName/packageVersion or documented
+- [ ] B11 `.gitignore` (*.gguf, keystores, apk/aab); artwork provenance; dependabot.yml
+- [ ] B12 `outputs.cacheIf{false}` on native-backed test; explicit skip for env-gated tests
+- [ ] B13 Android test source set
+- [ ] B14 separate builds get gradle.properties; webApp toolchain
+- [ ] B15 test fixes: BrowserResultTest flag, TouchTargets dp, ColabBrowserTest tautology, one-Hero scan over ui/
+- [ ] B16 PR gating documented/requested (central ci-validation)
+- [ ] B17 cold-cache Maven Central 429 resilience (documented)
+
+### W4 Web
+- [ ] H1 no `disabled`: gate escort (scroll, focus, shake)
+- [ ] H2 Remove leaves 4 s Undo residue
+- [ ] H3 aria labels per item, focus preserved across list rebuilds, canvas labels
+- [ ] H4 click-to-enlarge references, wheel zoom, `touch-action: pan-y`
+- [ ] H5 IndexedDB persistence
+- [ ] H6 re-skin to monochrome system; delete prose; no ellipses; 48px targets
+- [ ] H7 Conveyance guard test covers web
+
+### W5 App state / lifecycle / cancel
+- [ ] S1 workspace survives rotation/resize/process death (saveable state, cache copies, restore last result) + `configChanges`
+- [ ] S2 foreground service for Generate on Android
+- [ ] S3 `BackHandler`: collapse sheet before leaving
+- [ ] S4 inputs never delete a finished model: stale marker, Colab result own source
+- [ ] S5 swipe-to-remove deliberate (no vertical drag in scroller)
+- [ ] S6 `Job` handles + `onInterrupt` on Generate; stop worker/coroutine
+- [ ] S7 Range resume, unmetered-network check, background pre-download when first photo added
+- [ ] S8 step n/N + elapsed on Hero
+- [ ] S9 export during shaping not escorted to Generate
+- [ ] S10 `begin()` no longer clears undo window
+- [ ] S11 resize does not reset camera/scroll (single `preview` call site)
+- [ ] S12 per-photo gate + escort for "No reliable foreground"; per-file import (keep good, flag bad); partial accept over 24
+- [ ] S13 progress state is an enum/boolean, not a display string
+- [ ] S14 pairing field no silent truncation
+- [ ] S15 preview error cleared on success
+- [ ] S16 errors mapped to short causes, full text copyable; Colab developer errors hidden from end users
+- [ ] S17 engine notes on the photos (mask overlay, skipped badge, order, adjustments)
+
+### W6 UI system, redesign, accessibility
+- [ ] U1 true monochrome `ColorScheme` + convey tokens; remove purple/mint/amber; red for failure only
+- [ ] U2 Hero follows state; Export Hero when model ready; Generate -> ghost Redo; fills fixed
+- [ ] U3 stage: lit rasteriser (key+rim, normals+normal map, shadow, vignette, device-res, supersample, fit .62), progressive refinement
+- [ ] U4 empty state = live grid + Begin via `ConveyMigration`
+- [ ] U5 wait on stage (dim photo, scanline, grid rise, resolve) + reduced-motion fade
+- [ ] U6 film strip (64dp, front dot, azimuth arc, fragment dots, drag-off remove, ghost slots for four)
+- [ ] U7 Surface vertical slider + rig segmented control + overlay glyph toggles; Rigging section absent without model
+- [ ] U8 typography (convey Azrienoch), type roles per level
+- [ ] U9 failure scene, short human copy, raw reason behind long-press
+- [ ] U10 Colab one state-driven Hero behind Local/Colab toggle; dev-only gating of OAuth/pairing
+- [ ] U11 Models page deleted; size on Hero; import in corner menu
+- [ ] U12 mesh detail 3-step in menu; segmentation switch in menu
+- [ ] U13 delete all instructional prose; copy rewrite (dry, one line); one casing/period rule
+- [ ] U14 motion meanings declared (arrive, hand-off, refuse, dismiss, sweep, reveal); fling/lift/fade/playback through grammar
+- [ ] U15 remove cards/elevation, hard-coded colours, "✕"/arrow glyphs, vestigial layout, dead `blocked`, magic numbers -> tokens
+- [ ] U16 edge-to-edge + bar style + window theme
+- [ ] U17 a11y: live region, slider names/state, chip focus/roles, preview actions + keys, reorder actions, selected-state non-hue, caption contrast scrim, role-based image descriptions, font-scale wrap, reduced motion, 3 Hz play cap
+- [ ] U18 `TouchAct` label wrap / min height; touch-target test extended
+- [ ] U19 conformance tests extended over all UI files (grammar, no enabled, one Hero)
+
+### W7 Desktop / Android platform
+- [ ] P1 desktop: drop images, shortcuts, MenuBar, window size 1100x760 min 720x540, persisted size, window icon, non-blocking dialogs
+- [ ] P2 desktop layout: stage fills, inspector on demand
+- [ ] P3 Android: window background theme, system bar style
+
+### W8 convey upstream
+- [ ] C1 `ConveyOffer`: Role.Button, onClickLabel=purpose, phase as stateDescription
+- [ ] C2 `ConveyChip` focusable/keyboard operable
+- [ ] C3 repin app to the new convey commit
