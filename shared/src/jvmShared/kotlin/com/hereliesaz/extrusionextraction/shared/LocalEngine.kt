@@ -85,11 +85,15 @@ internal fun publishVerifiedGraph(temporary:File,destination:File,validate:((Ort
  * also closes the connection so a stalled read ends at once. The partial file is kept for resuming.
  * [transfer] reports bytes including any resumed prefix.
  */
-fun downloadModel(destination:File, progress:(String)->Unit = {},transfer:(TransferProgress)->Unit={},checkpoint:()->Unit={}) {
+fun downloadModel(destination:File, progress:(String)->Unit,transfer:(TransferProgress)->Unit,checkpoint:()->Unit) {
     progress("Downloading and verifying DA3 model")
     downloadVerifiedGraphResumable(MODEL_URL,destination,MODEL_SHA256,MODEL_MAX_BYTES,"Downloading DA3",transfer,checkpoint,
         validate=::requireDepthGraph)
 }
+
+/** Source-compatible original form: no cancellation hook (a trailing lambda still binds to [transfer]). */
+fun downloadModel(destination:File, progress:(String)->Unit = {},transfer:(TransferProgress)->Unit={}) =
+    downloadModel(destination,progress,transfer,{})
 
 /** Shared explicit HTTPS downloader (no resume); the caller supplies a checksum-verifying installer.
  * [checkpoint] is polled between reads and from a watcher thread, and cancels by throwing (see [downloadModel]).

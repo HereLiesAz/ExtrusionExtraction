@@ -28,9 +28,12 @@ fun installSegmentation(input:InputStream,destination:File,transfer:(Long)->Unit
 /** Explicit one-time download; generation never downloads models. Interrupted downloads resume and
  * [checkpoint] cancels (see [downloadModel]).
  */
-fun downloadSegmentation(destination:File,transfer:(TransferProgress)->Unit={},checkpoint:()->Unit={}) =
+fun downloadSegmentation(destination:File,transfer:(TransferProgress)->Unit,checkpoint:()->Unit) =
     downloadVerifiedGraphResumable(SEGMENT_URL,destination,SEGMENT_SHA256,SEGMENT_BYTES,"Downloading U²-Net",transfer,checkpoint,
         validate=::requireSegmentationGraph)
+
+/** Source-compatible original form: no cancellation hook (a trailing lambda still binds to [transfer]). */
+fun downloadSegmentation(destination:File,transfer:(TransferProgress)->Unit={}) = downloadSegmentation(destination,transfer,{})
 
 /** Segment only references lacking user-supplied alpha, using one local session.
  * Releases the segmentation session before DA3 starts to reduce peak RAM. The selected ONNX execution

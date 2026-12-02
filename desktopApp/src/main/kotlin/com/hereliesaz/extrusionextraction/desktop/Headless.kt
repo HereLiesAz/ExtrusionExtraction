@@ -32,6 +32,8 @@ private suspend fun execute(plan:HeadlessPlan,acceleration:ReconstructionAcceler
     val modelDir=plan.modelDir
     val output=plan.output
     require(modelDir.isDirectory || modelDir.mkdirs()) { "Cannot create model directory: $modelDir" }
+    // Leftovers of earlier crashed or killed runs (partial model copies, staging folders, reconstruction exchange folders).
+    sweepDesktopTemporaryFiles(modelDir)
     val job=if(plan.jobFile!=null) {
         val file=plan.jobFile
         require(file.isFile && file.length() in 16L..MAX_COLAB_JOB_BYTES.toLong()) { "Invalid job file size." }
