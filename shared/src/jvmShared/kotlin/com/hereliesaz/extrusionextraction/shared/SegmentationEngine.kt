@@ -31,12 +31,9 @@ fun downloadSegmentation(destination:File,transfer:(TransferProgress)->Unit={}) 
     }
 
 /** Segment only references lacking user-supplied alpha, using one local session.
- * Releases the segmentation session before DA3 starts to reduce peak RAM.
+ * Releases the segmentation session before DA3 starts to reduce peak RAM. The selected ONNX execution
+ * provider is shared with the depth stage. The installed graph is verified against [SEGMENT_SHA256] first.
  */
-suspend fun segmentForeground(model:File,images:List<ViewImage>,progress:(String)->Unit):List<ViewImage> =
-    segmentForeground(model,images,OnnxDevice.CPU,progress)
-
-/** The selected ONNX execution provider is shared with the depth stage. */
 suspend fun segmentForeground(model:File,images:List<ViewImage>,device:OnnxDevice,progress:(String)->Unit):List<ViewImage> {
     if(images.all(::hasForegroundMask)) return images
     require(model.isFile) { "Download the foreground model, or disable automatic masking." }
