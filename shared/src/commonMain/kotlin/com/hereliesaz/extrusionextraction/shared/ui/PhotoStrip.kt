@@ -25,18 +25,24 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import compose.conveyance.foundation.ConveyReversal
+import compose.conveyance.foundation.ConveyReversalState
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 
 /** Reference thumbnails. Tap selects; press and hold, then drag sideways, reorders; swipe a thumbnail up or down,
  * or tap its corner badge, removes it. Every target is at least [Touch.target] wide and tall.
+ * A removed photo leaves a compact reversible residue in the slot it held ([ConveyReversal]); tapping it calls
+ * [onRestore], and when its window elapses [onSettle] reports that the removal is final.
  */
 @Composable
 internal fun PhotoStrip(images:List<ViewImage>,selected:ViewImage?,busy:Boolean,bitmap:(ViewImage)->ImageBitmap,
                         onSelect:(ViewImage)->Unit,onMove:(ViewImage,Int)->Unit,onRemove:(ViewImage)->Unit,
-                        modifier:Modifier=Modifier) {
+                        removed:RemovedReference?,onRestore:()->Unit,onSettle:()->Unit,modifier:Modifier=Modifier) {
     val density=LocalDensity.current
     val slot=with(density){ (Touch.thumbnail+8.dp).toPx() }
     val extent=with(density){ Touch.thumbnail.toPx() }
@@ -44,7 +50,9 @@ internal fun PhotoStrip(images:List<ViewImage>,selected:ViewImage?,busy:Boolean,
     var dragging by remember { mutableStateOf<ViewImage?>(null) }
     var dragX by remember { mutableStateOf(0f) }
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        for((index,image) in images.withIndex()) key(image) {
+        for((index,image) in images.withIndex()) {
+            if(removed!=null && removed.index==index) key(removed) { RemovalResidue(removed,onRestore,onSettle) }
+            key(image) {
             var swipe by remember { mutableStateOf(0f) }
             val lifted=dragging===image
             Column(Modifier.width(Touch.thumbnail).zIndex(if(lifted) 1f else 0f)
@@ -87,6 +95,27 @@ internal fun PhotoStrip(images:List<ViewImage>,selected:ViewImage?,busy:Boolean,
                 Text("${index+1}. ${image.name}",maxLines=1,overflow=TextOverflow.Ellipsis,
                     style=MaterialTheme.typography.labelSmall)
             }
+            }
         }
+        if(removed!=null && removed.index>=images.size) key(removed) { RemovalResidue(removed,onRestore,onSettle) }
     }
 }
+
+/** The collapsed remains of a removed photo. It holds its slot for [REMOVAL_WINDOW_MILLIS]; a tap restores it. */
+@Composable
+private fun RemovalResidue(removed:RemovedReference,onRestore:()->Unit,onSettle:()->Unit) {
+    val state=remember(removed) { ConveyReversalState(listOf(removed)).also { it.destroy(removed) } }
+    // The reversal state only knows pending and committed; translate its two exits into the app's restore and settle.
+    LaunchedEffect(state.pending,state.items) {
+        if(state.pending==null) { if(removed in state.items) onRestore() else onSettle() }
+    }
+    ConveyReversal(item=removed,state=state,windowMillis=REMOVAL_WINDOW_MILLIS,residueHeight=Touch.target,
+        modifier=Modifier.width(Touch.thumbnail).semantics { contentDescription="Restore ${removed.image.name}" },
+        residueContent={
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
+                Text("Undo",color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.labelLarge)
+            }
+        }) {}
+}
+
+private const val REMOVAL_WINDOW_MILLIS=4000L

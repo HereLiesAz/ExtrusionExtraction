@@ -276,7 +276,6 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
                     Text(status,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis,
                         color=if(generationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                    if(removed!=null) TouchTextButton(onClick=undoRemove) { Text("Undo") }
                 }
                 if(busy) transfer?.let { p ->
                     val received=p.completed/1024
@@ -344,7 +343,8 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                     }
                 }
                 if(images.isNotEmpty()) PhotoStrip(images,selected,busy,bitmap,
-                    onSelect={ selected=it;playing=false;showMesh=false },onMove=moveImage,onRemove={ if(!busy) removeImage(it) })
+                    onSelect={ selected=it;playing=false;showMesh=false },onMove=moveImage,onRemove={ if(!busy) removeImage(it) },
+                    removed=removed,onRestore=undoRemove,onSettle={ removed=null })
                 val flagged=images.filter { (edgeFragments[it]?.count ?: 0)>0 }
                 if(flagged.isNotEmpty()) {
                     Text("Possible adjacent-image fragments: "+flagged.joinToString { it.name },

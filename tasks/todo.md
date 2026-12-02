@@ -233,7 +233,7 @@ Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.
 - [x] 3. Generate and Export become gated `ConveyOffer`s; blocked press escorts (Add, Generate); no disabled primary acts
 - [x] 4. Spinners and progress bars become `ConveyYield`; narrated gestures and the blocked hint removed
 - [x] 5. `ConveyanceTest`; touch test still 0 of 37 and 0 of 36 under 48dp
-- [ ] 6. Photo removal: `ConveyReversal` residue in place of the status-line Undo
+- [x] 6. Photo removal: `ConveyReversal` residue in place of the status-line Undo (restore on tap, final after 4 s; tested)
 - [ ] 7. Remaining `enabled=` controls under Advanced and Colab: gates and offers, or removal where the state is a fact not an act
 - [ ] 8. Sheet and fling motion declared through the convey grammar instead of raw springs
 - [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)

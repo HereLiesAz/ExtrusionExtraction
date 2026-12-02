@@ -59,6 +59,33 @@ class ConveyanceTest {
         onNode(hasText("Export GLB") and hasClickAction()).assertIsEnabled()
     }
 
+    private fun image(name:String)=ViewImage(name,IntArray(IMAGE_SIZE*IMAGE_SIZE){0xff808080.toInt()})
+    private val removeFront=SemanticsMatcher("remove front") { it.config.getOrNull(SemanticsActions.OnClick)?.label=="Remove front" }
+
+    /** A removed photo collapses in place into a tappable residue (no confirm dialog, no status-line undo); tapping restores it. */
+    @Test fun removedPhotoLeavesAReversibleResidueInPlace() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(listOf("front","left","back","right").map(::image)) } }
+        onNode(hasText("Add (0/",substring=true) and hasClickAction()).performScrollTo().performClick(); waitForIdle()
+        onNode(removeFront).performScrollTo().performClick(); waitForIdle()
+        onNode(hasText("Add (3/",substring=true)).assertExists()
+        val residue=onNode(hasContentDescription("Restore front"))
+        residue.performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        residue.performClick(); waitForIdle()
+        onNode(hasText("Add (4/",substring=true)).assertExists()
+        onAllNodes(hasContentDescription("Restore front")).assertCountEquals(0)
+    }
+
+    /** Left alone, the residue lets go and the removal stands. */
+    @Test fun residueLetsGoAfterItsWindow() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(listOf("front","left","back","right").map(::image)) } }
+        onNode(hasText("Add (0/",substring=true) and hasClickAction()).performScrollTo().performClick(); waitForIdle()
+        onNode(removeFront).performScrollTo().performClick(); waitForIdle()
+        onAllNodes(hasContentDescription("Restore front")).assertCountEquals(1)
+        mainClock.advanceTimeBy(6_000); waitForIdle()
+        onAllNodes(hasContentDescription("Restore front")).assertCountEquals(0)
+        onNode(hasText("Add (3/",substring=true)).assertExists()
+    }
+
     /** Spinners, progress bars and dialogs are replaced by deformation and in-place reversal; narrated gestures are gone. */
     @Test fun sourceHasNoSpinnersDialogsOrNarratedGestures() {
         val root=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared")
