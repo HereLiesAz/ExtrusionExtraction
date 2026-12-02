@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind the app's own surface: shows in the status and navigation bar bands (edge to edge) and before first frame. -->
+    <color name="ee_window_background">#000000</color>
+</resources>
