@@ -1,6 +1,5 @@
-// Build-tool transitive dependencies (pulled in by the Android Gradle Plugin 8.7.3) with published
+// Build-tool transitive dependencies (pulled in by the Android Gradle Plugin) with published
 // advisories. Constraints raise them to the first fixed releases without changing plugin versions.
-// kotlin-gradle-plugin's own advisory is fixed only in a 2.4 beta and is intentionally not addressed here.
 buildscript {
     dependencies {
         constraints {
@@ -26,11 +25,12 @@ buildscript {
 }
 
 plugins {
-    id("com.android.application") version "8.7.3" apply false
-    id("com.android.library") version "8.7.3" apply false
-    kotlin("multiplatform") version "2.1.21" apply false
-    kotlin("android") version "2.1.21" apply false
-    kotlin("jvm") version "2.1.21" apply false
-    id("org.jetbrains.compose") version "1.8.2" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.21" apply false
+    id("com.android.application") version "9.5.3" apply false
+    // AGP 9 replaces com.android.library + androidTarget() with this single-variant KMP library plugin,
+    // and builds Kotlin into the application plugin, so kotlin("android") is gone.
+    id("com.android.kotlin.multiplatform.library") version "9.5.3" apply false
+    kotlin("multiplatform") version "2.4.21" apply false
+    kotlin("jvm") version "2.4.21" apply false
+    id("org.jetbrains.compose") version "1.12.2" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
 }

@@ -1,4 +1,4 @@
-plugins { kotlin("multiplatform") version "2.1.21" }
+plugins { kotlin("multiplatform") version "2.4.21" }
 kotlin {
     js(IR) {
         browser {
@@ -14,7 +14,7 @@ kotlin {
             dependencies {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
-                implementation("org.jetbrains.kotlin:kotlin-dom-api-compat:2.1.21")
+                implementation("org.jetbrains.kotlin:kotlin-dom-api-compat:2.4.21")
             }
         }
         val jsTest by getting {
