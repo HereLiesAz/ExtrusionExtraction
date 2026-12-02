@@ -1,9 +1,7 @@
 package com.hereliesaz.extrusionextraction.shared
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +31,9 @@ internal fun moveReference(images:List<ViewImage>,image:ViewImage,delta:Int):Lis
     if(from==to) return images
     return images.toMutableList().apply { add(to,removeAt(from)) }
 }
+
+/** A reference taken out of the list, kept so the removal can be undone from the status line. */
+internal class RemovedReference(val image:ViewImage,val index:Int,val original:ViewImage?)
 
 /** Shared workspace; platform adapters provide document IO and bitmap conversion. */
 @Composable
@@ -93,6 +93,9 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     var texture by remember { mutableStateOf(true) }
     var skeleton by remember { mutableStateOf(true) }
     var showMesh by remember { mutableStateOf(false) }
+    var removed by remember { mutableStateOf<RemovedReference?>(null) }
+    var detent by remember { mutableStateOf(1) }
+    var advanced by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready") }
     var transfer by remember { mutableStateOf<TransferProgress?>(null) }
     val scope=rememberCoroutineScope()
@@ -116,7 +119,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     fun refresh() {
         installed=modelInstalled(); foregroundInstalled=segmentationInstalled(); learnedReady=learnedInstalled()
     }
-    fun begin(label:String) { busy=true; status=label; transfer=null }
+    fun begin(label:String) { busy=true; status=label; transfer=null; removed=null }
     fun finish(result:Result<Unit>,label:String) {
         refresh(); transfer=null; busy=false
         result.onSuccess { status=label }.onFailure { status="Failed: "+(it.message ?: it::class.simpleName ?: "Operation failed.") }
@@ -224,17 +227,38 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
         val reordered=moveReference(images,image,delta)
         if(reordered!==images) { images=reordered; invalidate() }
     }
+    val removeImage:(ViewImage)->Unit={ image ->
+        val index=images.indexOf(image)
+        if(index>=0) {
+            removed=RemovedReference(image,index,originalReferences[image])
+            images=images.filterNot { it===image }
+            originalReferences=originalReferences-image
+            if(selected===image) selected=images.firstOrNull()
+            invalidate()
+            status="Removed ${image.name}."
+        }
+    }
+    val undoRemove:()->Unit={
+        removed?.let { r ->
+            images=restoreReference(images,r.image,r.index)
+            r.original?.let { originalReferences=originalReferences+(r.image to it) }
+            selected=r.image; showMesh=false; removed=null
+            invalidate()
+            status="Restored ${r.image.name}."
+        }
+    }
+    // The model is the point; once there is one, collapse the sheet so the preview is what you see.
+    LaunchedEffect(model!=null) { if(model!=null) detent=0 }
     MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFF89DFCF))) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text("Extrusion Extraction",style=MaterialTheme.typography.headlineMedium)
-                Text(status,style=MaterialTheme.typography.bodyMedium)
-                Text(generationResult,color=if(generationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    style=MaterialTheme.typography.bodyMedium)
-                // Adjustments made on the user's behalf stay visible after the status line moves on.
-                session?.notes?.forEach { Text("• "+it,style=MaterialTheme.typography.bodySmall) }
-                model?.let { Text("${it.mesh.vertices.size} vertices · ${it.mesh.indices.size/3} triangles · ${it.rig?.joints?.size ?: 0} joints · GLB ready",
-                    style=MaterialTheme.typography.labelMedium) }
+            // Peek content: the one thing to do next, and how it is going.
+            val blocked=if(images.size<VIEW_COUNT) "Add at least $VIEW_COUNT reference images." else null
+            val header:@Composable ColumnScope.()->Unit={
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
+                    Text(status,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis,
+                        color=if(generationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    if(removed!=null) TouchTextButton(onClick=undoRemove) { Text("Undo") }
+                }
                 if(busy) {
                     val fraction=transfer?.fraction
                     if(fraction==null) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -244,40 +268,153 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                         val total=p.total?.let { " / "+it/1024+" KiB" } ?: " KiB"
                         Text("$received$total",style=MaterialTheme.typography.labelSmall)
                     }
+                } else if(blocked!=null) Text(blocked,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.tertiary)
+                Row(horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
+                    TouchButton(primary=true,modifier=Modifier.weight(1f),enabled=!busy && blocked==null,onClick={
+                        val refs=images.toList();val voxels=resolution.toInt();val isolate=automaticMask
+                        runModelOperation("3D reconstruction") { stage ->
+                            if(!installed) download(report)
+                            if(isolate && !foregroundInstalled && !refs.all(::hasForegroundMask))
+                                downloadForeground(report)
+                            val result=generate(refs,voxels,isolate,stage)
+                            session=result;variants=mapOf(RigMode.NONE to result.base)
+                            activeVariant=RigMode.NONE;showMesh=true
+                        }
+                    }) { Text("Generate") }
+                    TouchButton(primary=true,filled=false,modifier=Modifier.weight(1f),enabled=!busy && output!=null,onClick={
+                        val bytes=output ?: return@TouchButton
+                        begin("Exporting GLB")
+                        save(bytes) { result -> busy=false;status=result.fold({"GLB saved."},{it.message ?: "Export failed."}) }
+                    }) { Text("Export GLB") }
                 }
-                HorizontalDivider()
-                val preview:@Composable (Modifier)->Unit={ modifier ->
-                    Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Text("Preview",style=MaterialTheme.typography.titleMedium)
-                            if(model!=null) {
-                                TextButton(onClick={showMesh=true;playing=false}) { Text("Surface") }
-                                TextButton(onClick={showMesh=false}) { Text("References") }
-                            }
+            }
+            val content:@Composable ColumnScope.()->Unit={
+                // Missing models are fetched by Generate itself; say so, since DA3 is a large download.
+                val needsMask=automaticMask && !images.all(::hasForegroundMask)
+                val pending=listOfNotNull(if(!installed) "DA3 (about 413 MB)" else null,
+                    if(needsMask && !foregroundInstalled) "the foreground model" else null)
+                if(blocked==null && pending.isNotEmpty())
+                    Text("Generate will first download "+pending.joinToString(" and ")+". Use Import under Advanced > Models to supply files instead.",
+                        style=MaterialTheme.typography.bodySmall)
+                Text("References",style=MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
+                    TouchButton(enabled=!busy && images.size<MAX_REFERENCES,filled=true,onClick={
+                        begin("Importing references")
+                        selectImages { result ->
+                            busy=false
+                            result.onSuccess { added ->
+                                if(images.size+added.size>MAX_REFERENCES) status="At most $MAX_REFERENCES references."
+                                else {
+                                    images=images+added; selected=selected ?: images.firstOrNull(); invalidate()
+                                    status="References imported."
+                                }
+                            }.onFailure { status=it.message ?: "Image import failed." }
                         }
-                        Box(Modifier.weight(1f).fillMaxWidth().border(1.dp,MaterialTheme.colorScheme.outline),
-                            contentAlignment=Alignment.Center) {
-                            val current=selected ?: images.firstOrNull()
-                            val surface=model
-                            if(showMesh && surface!=null) SurfacePreview(surface,texture,wire,skeleton,bitmap,decodeTexture,Modifier.fillMaxSize())
-                            else if(current!=null) Image(remember(current){bitmap(current)},current.name,
-                                Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-                            else Text("No reference selected")
-                        }
-                        if(showMesh && model!=null) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                                FilterChip(selected=texture,onClick={texture=!texture},label={Text("Texture")})
-                                FilterChip(selected=wire,onClick={wire=!wire},label={Text("Wireframe")})
-                                FilterChip(selected=skeleton && model.rig!=null,onClick={skeleton=!skeleton},
-                                    enabled=model.rig!=null,label={Text("Rig")})
-                            }
-                            Text(if(model.atlas==null) "Vertex colors · drag to rotate" else "Drag to rotate",
-                                style=MaterialTheme.typography.labelSmall)
-                        } else selected?.let { Text(it.name,maxLines=1,overflow=TextOverflow.Ellipsis) }
+                    }) { Text("Add (${images.size}/$MAX_REFERENCES)") }
+                    TouchTextButton(enabled=images.size>1,onClick={playing=!playing;showMesh=false}) {
+                        Text(if(playing) "Pause" else "Play")
                     }
                 }
-                val controls:@Composable (Modifier)->Unit={ modifier ->
-                    Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(images.isNotEmpty()) PhotoStrip(images,selected,busy,bitmap,
+                    onSelect={ selected=it;playing=false;showMesh=false },onMove=moveImage,onRemove={ if(!busy) removeImage(it) })
+                val flagged=images.filter { (edgeFragments[it]?.count ?: 0)>0 }
+                if(flagged.isNotEmpty()) {
+                    Text("Possible adjacent-image fragments: "+flagged.joinToString { it.name },
+                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
+                    TouchTextButton(enabled=!busy,onClick={playing=false;showMesh=false;selected=flagged.first()}) {
+                        Text("Review first flagged reference")
+                    }
+                }
+                selected?.let { image ->
+                    val fragments=edgeFragments[image]
+                    if(fragments!=null && fragments.count>0) {
+                        Text("${fragments.count} small detached edge fragments in ${image.name}.")
+                        TouchButton(filled=false,enabled=!busy,onClick={
+                            val cleaned=removeEdgeFragments(image,fragments)
+                            originalReferences=originalReferences+(cleaned to image)
+                            images=images.map { if(it===image) cleaned else it }
+                            selected=cleaned;playing=false;invalidate()
+                        }) { Text("Remove edge fragments") }
+                    }
+                    originalReferences[image]?.let { original ->
+                        TouchTextButton(enabled=!busy,onClick={
+                            images=images.map { if(it===image) original else it }
+                            originalReferences=originalReferences-image
+                            selected=original;playing=false;invalidate()
+                        }) { Text("Undo fragment removal") }
+                    }
+                }
+                Text("Front view first, then adjacent overlapping views. Touch and hold a photo, then drag to reorder; swipe it up or down to remove.",
+                    style=MaterialTheme.typography.bodySmall)
+                val cropped=images.count { it.croppedForeground }
+                if(cropped>0) Text("$cropped reference images have foreground touching a crop boundary. Padding is excluded from fusion; missing details cannot be recovered from those views alone.",
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
+                HorizontalDivider()
+                Text("Surface",style=MaterialTheme.typography.titleLarge)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text("Sharper",style=MaterialTheme.typography.labelMedium)
+                    Text("Smoother",style=MaterialTheme.typography.labelMedium)
+                }
+                TouchSlider(smoothing,{smoothing=it},-1f..1f,steps=19,enabled=raw!=null && !busy,onFinished={appliedSmoothing=smoothing})
+                Text(if(raw==null) "Generate a model to adjust its surface." else if(shaping) "Adjusting surface…"
+                    else "Smoothing is applied to the original surface, so it can be undone. Sharpening also amplifies noise.",
+                    style=MaterialTheme.typography.bodySmall)
+                Text("Rigging",style=MaterialTheme.typography.titleMedium)
+                Text(if(session==null && variants.isNotEmpty()) "Imported variants are ready to view and export. Run Colab again to create missing variants." else "Apply either rig after reconstruction. The unrigged model remains available.",
+                    style=MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    for(mode in RigMode.entries) {
+                        val available=mode!=RigMode.LEARNED || learnedReady
+                        TouchChip(selected=model!=null && activeVariant==mode,
+                            enabled=!busy && (mode in variants || (session!=null && available)),
+                            onClick={applyRig(mode)},label=when(mode){
+                                RigMode.NONE->"Unrigged"
+                                RigMode.TEMPLATE->"Humanoid T-pose"
+                                RigMode.LEARNED->"SkinTokens"
+                            })
+                    }
+                }
+                if(!learnedReady && (session!=null || variants.isEmpty())) Text(if(nativeReady) "Install SkinTokens to apply the learned rig." else "SkinTokens requires a compatible native runtime.",style=MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("Reconstruction",style=MaterialTheme.typography.titleLarge)
+                TouchSwitchRow(automaticMask,{automaticMask=it;invalidate()},"Automatic foreground segmentation",!busy)
+                val cells=resolution.toInt()
+                Text("Mesh detail · $cells × $cells × $cells voxel grid",style=MaterialTheme.typography.titleMedium)
+                TouchSlider(resolution,{resolution=it;invalidate()},32f..96f,steps=7,enabled=!busy)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text("Coarser / faster",style=MaterialTheme.typography.labelMedium)
+                    Text("Finer / slower",style=MaterialTheme.typography.labelMedium)
+                }
+                Text("Divides the reconstruction volume into 3D cells. More cells can capture finer geometry but require more time and memory. This does not change image or texture resolution.",
+                    style=MaterialTheme.typography.bodySmall)
+                if(generationResult!="No model generated" || model!=null || session?.notes?.isNotEmpty()==true) {
+                    HorizontalDivider()
+                    Text("Result",style=MaterialTheme.typography.titleLarge)
+                    Text(generationResult,color=if(generationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        style=MaterialTheme.typography.bodyMedium)
+                    // Adjustments made on the user's behalf stay visible after the status line moves on.
+                    session?.notes?.forEach { Text("• "+it,style=MaterialTheme.typography.bodySmall) }
+                    model?.let { Text("${it.mesh.vertices.size} vertices · ${it.mesh.indices.size/3} triangles · ${it.rig?.joints?.size ?: 0} joints · GLB ready",
+                        style=MaterialTheme.typography.labelMedium) }
+                }
+                HorizontalDivider()
+                TouchButton(filled=false,modifier=Modifier.fillMaxWidth(),onClick={advanced=!advanced}) {
+                    Text(if(advanced) "Advanced ▾  models and Colab" else "Advanced ▸  models and Colab")
+                }
+                if(advanced) {
+                        Text("Models",style=MaterialTheme.typography.titleLarge)
+                        ModelRow("DA3 Base","Depth and camera estimation · approximately 413 MB",
+                            if(installed) "Installed" else "Required",!busy,!busy,
+                            {acquire("Downloading DA3",download)},{importGraph("Importing DA3",selectModel)})
+                        ModelRow("U²-Net","Foreground segmentation · 4.57 MB",
+                            if(foregroundInstalled) "Installed" else "Optional",!busy,!busy,
+                            {acquire("Downloading U²-Net",downloadForeground)},{importGraph("Importing U²-Net",selectForeground)})
+                        ModelRow("SkinTokens","Learned skeleton and skin weights · 1.25 GB",
+                            if(!nativeReady) "Native runtime unavailable" else if(learnedReady) "Installed" else "Optional",
+                            !busy && nativeReady,!busy && nativeReady,
+                            {acquire("Downloading SkinTokens",downloadLearned)},{importGraph("Importing SkinTokens",selectLearned)})
+                        if(!nativeReady) nativeIssue?.let { Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error) }
+                    HorizontalDivider()
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                                 Text("Colab · Experimental",style=MaterialTheme.typography.titleMedium)
@@ -450,184 +587,61 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                 }
                             }
                         }
-                        Text("Models",style=MaterialTheme.typography.titleLarge)
-                        ModelRow("DA3 Base","Depth and camera estimation · approximately 413 MB",
-                            if(installed) "Installed" else "Required",!busy,!busy,
-                            {acquire("Downloading DA3",download)},{importGraph("Importing DA3",selectModel)})
-                        ModelRow("U²-Net","Foreground segmentation · 4.57 MB",
-                            if(foregroundInstalled) "Installed" else "Optional",!busy,!busy,
-                            {acquire("Downloading U²-Net",downloadForeground)},{importGraph("Importing U²-Net",selectForeground)})
-                        ModelRow("SkinTokens","Learned skeleton and skin weights · 1.25 GB",
-                            if(!nativeReady) "Native runtime unavailable" else if(learnedReady) "Installed" else "Optional",
-                            !busy && nativeReady,!busy && nativeReady,
-                            {acquire("Downloading SkinTokens",downloadLearned)},{importGraph("Importing SkinTokens",selectLearned)})
-                        if(!nativeReady) nativeIssue?.let { Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error) }
-                        HorizontalDivider()
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            Text("References",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
-                            TextButton(enabled=images.size>1,onClick={playing=!playing;showMesh=false}) {
-                                Text(if(playing) "Pause" else "Play")
-                            }
-                            Button(enabled=!busy && images.size<MAX_REFERENCES,onClick={
-                                begin("Importing references")
-                                selectImages { result ->
-                                    busy=false
-                                    result.onSuccess { added ->
-                                        if(images.size+added.size>MAX_REFERENCES) status="At most $MAX_REFERENCES references."
-                                        else {
-                                            images=images+added; selected=selected ?: images.firstOrNull(); invalidate()
-                                            status="References imported."
-                                        }
-                                    }.onFailure { status=it.message ?: "Image import failed." }
-                                }
-                            }) { Text("Add (${images.size}/$MAX_REFERENCES)") }
-                        }
-                        if(images.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                for((index,image) in images.withIndex()) key(image) {
-                                    val move by rememberUpdatedState(moveImage)
-                                    Column(Modifier.width(104.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                                        Image(remember(image){bitmap(image)},image.name,
-                                            Modifier.size(96.dp).border(2.dp,if(selected===image) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                                .clickable { selected=image;playing=false;showMesh=false },contentScale=ContentScale.Fit)
-                                        Text("${index+1}. ${image.name}",maxLines=1,overflow=TextOverflow.Ellipsis,
-                                            style=MaterialTheme.typography.labelSmall)
-                                        Box(Modifier.fillMaxWidth().height(32.dp).pointerInput(image,busy) {
-                                            if(!busy) {
-                                                var distance=0f
-                                                val threshold=112.dp.toPx()
-                                                detectDragGestures(onDragStart={distance=0f},onDrag={ change,amount ->
-                                                    change.consume();distance+=amount.x
-                                                    while(distance>=threshold){move(image,1);distance-=threshold}
-                                                    while(distance<=-threshold){move(image,-1);distance+=threshold}
-                                                })
-                                            }
-                                        },contentAlignment=Alignment.Center) { Text("↔ Drag") }
-                                        TextButton(enabled=!busy,onClick={
-                                            images=images.filterNot{it===image}
-                                            originalReferences=originalReferences-image
-                                            if(selected===image) selected=images.firstOrNull()
-                                            invalidate()
-                                        }) { Text("Remove") }
-                                    }
-                                }
-                            }
-                        }
-                        val flagged=images.filter { (edgeFragments[it]?.count ?: 0)>0 }
-                        if(flagged.isNotEmpty()) {
-                            Text("Possible adjacent-image fragments: "+flagged.joinToString { it.name },
-                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
-                            TextButton(enabled=!busy,onClick={playing=false;showMesh=false;selected=flagged.first()}) {
-                                Text("Review first flagged reference")
-                            }
-                        }
-                        selected?.let { image ->
-                            val fragments=edgeFragments[image]
-                            if(fragments!=null && fragments.count>0) {
-                                Text("${fragments.count} small detached edge fragments in ${image.name}.")
-                                OutlinedButton(enabled=!busy,onClick={
-                                    val cleaned=removeEdgeFragments(image,fragments)
-                                    originalReferences=originalReferences+(cleaned to image)
-                                    images=images.map { if(it===image) cleaned else it }
-                                    selected=cleaned;playing=false;invalidate()
-                                }) { Text("Remove edge fragments") }
-                            }
-                            originalReferences[image]?.let { original ->
-                                TextButton(enabled=!busy,onClick={
-                                    images=images.map { if(it===image) original else it }
-                                    originalReferences=originalReferences-image
-                                    selected=original;playing=false;invalidate()
-                                }) { Text("Undo fragment removal") }
-                            }
-                        }
-                        Text("Front view first, then adjacent overlapping views.",style=MaterialTheme.typography.bodySmall)
-                        val cropped=images.count { it.croppedForeground }
-                        if(cropped>0) Text("$cropped reference images have foreground touching a crop boundary. Padding is excluded from fusion; missing details cannot be recovered from those views alone.",
-                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.tertiary)
-                        HorizontalDivider()
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            Switch(checked=automaticMask,onCheckedChange={automaticMask=it;invalidate()},enabled=!busy)
-                            Text("Automatic foreground segmentation")
-                        }
-                        Text("Mesh detail",style=MaterialTheme.typography.titleMedium)
-                        val cells=resolution.toInt()
-                        Text("$cells × $cells × $cells voxel grid")
-                        Slider(value=resolution,onValueChange={resolution=it;invalidate()},valueRange=32f..96f,steps=7,enabled=!busy)
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                            Text("Coarser / faster",style=MaterialTheme.typography.labelSmall)
-                            Text("Finer / slower",style=MaterialTheme.typography.labelSmall)
-                        }
-                        Text("Divides the reconstruction volume into 3D cells. More cells can capture finer geometry but require more time and memory. This does not change image or texture resolution.",
-                            style=MaterialTheme.typography.bodySmall)
-                        Text("Surface",style=MaterialTheme.typography.titleMedium)
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                            Text("Sharper",style=MaterialTheme.typography.labelSmall)
-                            Text("Smoother",style=MaterialTheme.typography.labelSmall)
-                        }
-                        Slider(value=smoothing,onValueChange={smoothing=it},onValueChangeFinished={appliedSmoothing=smoothing},
-                            valueRange=-1f..1f,steps=19,enabled=raw!=null && !busy)
-                        Text(if(raw==null) "Generate a model to adjust its surface." else if(shaping) "Adjusting surface…"
-                            else "Smoothing is applied to the original surface, so it can be undone. Sharpening also amplifies noise.",
-                            style=MaterialTheme.typography.bodySmall)
-                        Text("Rigging",style=MaterialTheme.typography.titleMedium)
-                        Text(if(session==null && variants.isNotEmpty()) "Imported variants are ready to view and export. Run Colab again to create missing variants." else "Apply either rig after reconstruction. The unrigged model remains available.")
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            for(mode in RigMode.entries) {
-                                val available=mode!=RigMode.LEARNED || learnedReady
-                                FilterChip(selected=model!=null && activeVariant==mode,
-                                    enabled=!busy && (mode in variants || (session!=null && available)),
-                                    onClick={applyRig(mode)},label={Text(when(mode){
-                                        RigMode.NONE->"Unrigged"
-                                        RigMode.TEMPLATE->"Humanoid T-pose"
-                                        RigMode.LEARNED->"SkinTokens"
-                                    })})
-                            }
-                        }
-                        if(!learnedReady && (session!=null || variants.isEmpty())) Text(if(nativeReady) "Install SkinTokens to apply the learned rig." else "SkinTokens requires a compatible native runtime.",style=MaterialTheme.typography.bodySmall)
-                        val blocked=when {
-                            images.size<VIEW_COUNT -> "Add at least $VIEW_COUNT reference images."
-                            else -> null
-                        }
-                        blocked?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                        // Missing models are fetched by Generate itself; say so, since DA3 is a large download.
-                        val needsMask=automaticMask && !images.all(::hasForegroundMask)
-                        val pending=listOfNotNull(if(!installed) "DA3 (about 413 MB)" else null,
-                            if(needsMask && !foregroundInstalled) "the foreground model" else null)
-                        if(blocked==null && pending.isNotEmpty())
-                            Text("Generate will first download "+pending.joinToString(" and ")+". Use Import under Models to supply files instead.",
-                                style=MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            Button(enabled=!busy && blocked==null,onClick={
-                                val refs=images.toList();val voxels=resolution.toInt();val isolate=automaticMask
-                                runModelOperation("3D reconstruction") { stage ->
-                                    if(!installed) download(report)
-                                    if(isolate && !foregroundInstalled && !refs.all(::hasForegroundMask))
-                                        downloadForeground(report)
-                                    val result=generate(refs,voxels,isolate,stage)
-                                    session=result;variants=mapOf(RigMode.NONE to result.base)
-                                    activeVariant=RigMode.NONE;showMesh=true
-                                }
-                            }) { Text("Generate") }
-                            OutlinedButton(enabled=!busy && output!=null,onClick={
-                                val bytes=output ?: return@OutlinedButton
-                                begin("Exporting GLB")
-                                save(bytes) { result -> busy=false;status=result.fold({"GLB saved."},{it.message ?: "Export failed."}) }
-                            }) { Text("Export GLB") }
-                        }
-                    }
                 }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val previewHeight = minOf(220.dp, maxHeight * 0.34f)
-                    if(desktop && maxWidth>=680.dp) {
-                        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-                            controls(Modifier.weight(1f).fillMaxHeight())
-                            preview(Modifier.weight(1f).fillMaxHeight())
+            }
+            val preview:@Composable (Modifier)->Unit={ modifier ->
+                Box(modifier.background(Color(0xFF202428))) {
+                    val current=selected ?: images.firstOrNull()
+                    val surface=model
+                    if(showMesh && surface!=null) SurfacePreview(surface,texture,wire,skeleton,bitmap,decodeTexture,Modifier.fillMaxSize())
+                    else if(current!=null) ReferenceViewer(current,bitmap,Modifier.fillMaxSize())
+                    else Text("Add reference photos to begin",Modifier.align(Alignment.Center),
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Text("Extrusion Extraction",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,
+                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                            if(model!=null) {
+                                TouchChip(selected=showMesh,onClick={showMesh=true;playing=false},label="Surface")
+                                TouchChip(selected=!showMesh,onClick={showMesh=false},label="References")
+                            }
                         }
-                    } else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        if(images.isNotEmpty() || model!=null) preview(Modifier.fillMaxWidth().height(previewHeight))
-                        controls(Modifier.weight(1f).fillMaxWidth())
+                        if(showMesh && model!=null) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                TouchChip(selected=texture,onClick={texture=!texture},label="Texture")
+                                TouchChip(selected=wire,onClick={wire=!wire},label="Wireframe")
+                                TouchChip(selected=skeleton && model.rig!=null,onClick={skeleton=!skeleton},
+                                    enabled=model.rig!=null,label="Rig")
+                            }
+                        }
                     }
+                    val hint=if(showMesh && model!=null) (if(model.atlas==null) "Vertex colors · " else "")+"drag to rotate · pinch to zoom · double-tap to reset"
+                        else if(current!=null) current.name+" · pinch to zoom · double-tap to reset" else null
+                    hint?.let { Text(it,Modifier.align(Alignment.BottomCenter).padding(8.dp),style=MaterialTheme.typography.labelSmall,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis) }
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                if(maxWidth>maxHeight && maxWidth>=640.dp) {
+                    // Wide windows: the sheet becomes a side panel and everything stays reachable.
+                    Row(Modifier.fillMaxSize()) {
+                        preview(Modifier.weight(1f).fillMaxHeight())
+                        Surface(Modifier.width(420.dp).fillMaxHeight(),tonalElevation=2.dp) {
+                            Column(Modifier.fillMaxSize()) {
+                                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(Touch.spacing),content=header)
+                                HorizontalDivider()
+                                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                                    verticalArrangement=Arrangement.spacedBy(Touch.spacing),content=content)
+                            }
+                        }
+                    }
+                } else {
+                    val peek=232.dp
+                    val half=(maxHeight*.58f).coerceAtLeast(peek+120.dp)
+                    val full=(maxHeight*.94f).coerceAtLeast(half+80.dp)
+                    val shown=listOf(peek,half,full)[detent.coerceIn(0,2)]
+                    preview(Modifier.fillMaxSize().padding(bottom=minOf(shown,maxHeight*.5f)))
+                    DetentSheet(listOf(peek,half,full),detent,{ detent=it },Modifier.align(Alignment.BottomCenter),header,content)
                 }
             }
         }
@@ -644,51 +658,10 @@ private fun ModelRow(name:String,description:String,status:String,canDownload:Bo
                 Text(status,style=MaterialTheme.typography.labelMedium)
             }
             Text(description,style=MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled=canDownload,onClick=download){Text("Download")}
-                OutlinedButton(enabled=canImport,onClick=importModel){Text("Import")}
+            Row(horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
+                TouchButton(filled=false,enabled=canDownload,onClick=download){Text("Download")}
+                TouchButton(filled=false,enabled=canImport,onClick=importModel){Text("Import")}
             }
         }
-    }
-}
-
-/** Render the selected actual model with independently controlled display layers.
- * Rasterization and PNG decoding happen off the UI thread; the last frame stays visible during rotation.
- */
-@Composable
-private fun SurfacePreview(model:GeneratedModel,texture:Boolean,wire:Boolean,skeleton:Boolean,
-                           bitmap:(ViewImage)->ImageBitmap,decodeTexture:(ByteArray)->IntArray,modifier:Modifier) {
-    var yaw by remember { mutableStateOf(0.35f) }
-    var pitch by remember { mutableStateOf(0.15f) }
-    var frame by remember(model) { mutableStateOf<ImageBitmap?>(null) }
-    var pixels by remember(model) { mutableStateOf<IntArray?>(null) }
-    var decoded by remember(model) { mutableStateOf(false) }
-    var error by remember(model) { mutableStateOf<String?>(null) }
-    LaunchedEffect(model) {
-        try {
-            pixels=withContext(Dispatchers.Default) { model.atlas?.let { decodeTexture(it.png) } }
-            decoded=true
-        } catch(e:CancellationException) { throw e }
-        catch(e:Exception) { error="Texture preview failed: ${e.message ?: "Unable to decode atlas"}"; decoded=true }
-        catch(e:OutOfMemoryError) { error="Texture preview exceeds available memory."; decoded=true }
-    }
-    LaunchedEffect(model,decoded,pixels,yaw,pitch,texture,wire,skeleton) {
-        if(!decoded) return@LaunchedEffect
-        try {
-            val image=withContext(Dispatchers.Default) {
-                val context=currentCoroutineContext()
-                renderModelPreview(model,pixels,yaw,pitch,texture,wire,skeleton) { context.ensureActive() }
-            }
-            frame=bitmap(image)
-        } catch(e:CancellationException) { throw e }
-        catch(e:Exception) { error="Preview failed: ${e.message ?: "Unknown error"}" }
-        catch(e:OutOfMemoryError) { error="Preview exceeds available memory." }
-    }
-    Box(modifier.pointerInput(model) {
-        detectDragGestures { change,amount -> change.consume();yaw+=amount.x*0.01f;pitch=(pitch+amount.y*0.01f).coerceIn(-1.55f,1.55f) }
-    },contentAlignment=Alignment.Center) {
-        frame?.let { Image(it,"Generated model",Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
-        if(frame==null && error==null) CircularProgressIndicator()
-        error?.let { Text(it,Modifier.align(Alignment.BottomCenter),color=MaterialTheme.colorScheme.error) }
     }
 }

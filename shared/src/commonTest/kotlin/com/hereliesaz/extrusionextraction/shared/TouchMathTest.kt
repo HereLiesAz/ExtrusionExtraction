@@ -67,4 +67,15 @@ class TouchMathTest {
         assertFalse(swipeDismisses(30f,100f));assertTrue(swipeDismisses(46f,100f));assertTrue(swipeDismisses(-60f,100f))
         assertFalse(swipeDismisses(500f,0f))
     }
+
+    private fun ref(name:String)=ViewImage(name,IntArray(IMAGE_SIZE*IMAGE_SIZE))
+
+    @Test fun removedReferenceReturnsToItsSlot() {
+        val a=ref("a");val b=ref("b");val c=ref("c")
+        val after=listOf(a,c)
+        assertEquals(listOf(a,b,c),restoreReference(after,b,1))
+        assertEquals(listOf(b,a,c),restoreReference(after,b,-4))
+        assertEquals(listOf(a,c,b),restoreReference(after,b,99))
+        assertSame(after,restoreReference(after,a,0),"already present is a no-op")
+    }
 }
