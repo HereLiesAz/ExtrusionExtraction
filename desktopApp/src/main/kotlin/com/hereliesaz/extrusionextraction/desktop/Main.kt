@@ -136,7 +136,8 @@ fun main(args:Array<String>) {
                 val decoded=ImageIO.read(png.inputStream()) ?: error("Invalid texture PNG.")
                 decoded.getRGB(0,0,decoded.width,decoded.height,null,0,decoded.width)
             },true,
-            { images,resolution,automaticMask,progress->reconstructInWorker(model,images,resolution,automaticMask,progress) })
+            { images,resolution,automaticMask,progress->reconstructInWorker(model,images,resolution,automaticMask,progress) },
+            { shape,amount->reshapeModel(shape,amount) })
     }
 }
 }

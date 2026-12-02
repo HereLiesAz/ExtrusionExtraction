@@ -100,3 +100,12 @@ fun smoothSurface(mesh:Mesh,amount:Float,maxDisplacement:Float=.02f,protected:(V
     val result=Mesh(vertices,mesh.colors,mesh.indices)
     return if(valid(result)) result else mesh
 }
+
+/** True when [mesh] is still a manifold, repair-stable surface with no non-adjacent intersections: the check the engine
+ * applies to simplified meshes, reused for smoothed ones.
+ */
+fun isCleanSurface(mesh:Mesh,checkpoint:()->Unit={}):Boolean = try {
+    val repaired=repairMesh(mesh,checkpoint)
+    repaired.vertices==mesh.vertices && repaired.indices.contentEquals(mesh.indices) &&
+        firstNonAdjacentIntersection(mesh,checkpoint)==null
+} catch(_:IllegalArgumentException) { false }

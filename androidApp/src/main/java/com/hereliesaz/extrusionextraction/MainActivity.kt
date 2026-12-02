@@ -144,7 +144,8 @@ class MainActivity:ComponentActivity() {
                             decoded.getPixels(it,0,decoded.width,0,0,decoded.width,decoded.height)
                         } } finally { decoded.recycle() }
                     },false,
-                    { images,resolution,automaticMask,progress->generateLocal(model,images,resolution,automaticMask,progress) })
+                    { images,resolution,automaticMask,progress->generateLocal(model,images,resolution,automaticMask,progress) },
+                    { shape,amount->reshapeModel(shape,amount) })
             }
         }
     }

@@ -50,7 +50,8 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
         openColab:(ColabBrowserRequest)->ColabBrowserSurface,
         authorizeColab:((Result<ColabTransfer>)->Unit)->Unit,
         bitmap:(ViewImage)->ImageBitmap, decodeTexture:(ByteArray)->IntArray, desktop:Boolean,
-        generate:suspend (List<ViewImage>,Int,Boolean,(String)->Unit)->ReconstructionSession) {
+        generate:suspend (List<ViewImage>,Int,Boolean,(String)->Unit)->ReconstructionSession,
+        reshape:suspend (GeneratedModel,Float)->GeneratedModel) {
     var installed by remember { mutableStateOf(modelInstalled()) }
     var foregroundInstalled by remember { mutableStateOf(segmentationInstalled()) }
     var learnedReady by remember { mutableStateOf(learnedInstalled()) }
@@ -78,8 +79,14 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     var session by remember { mutableStateOf<ReconstructionSession?>(null) }
     var variants by remember { mutableStateOf(emptyMap<RigMode,GeneratedModel>()) }
     var activeVariant by remember { mutableStateOf(RigMode.NONE) }
-    val model=variants[activeVariant]
-    val output=model?.glb
+    val raw=variants[activeVariant]
+    // Surface smoothing is applied to the raw mesh every time, never to an earlier result, so the slider is reversible.
+    var smoothing by remember { mutableStateOf(0f) }
+    var appliedSmoothing by remember { mutableStateOf(0f) }
+    var shaped by remember { mutableStateOf<Pair<GeneratedModel,GeneratedModel>?>(null) }
+    var shaping by remember { mutableStateOf(false) }
+    val model=if(appliedSmoothing==0f) raw else shaped?.takeIf { it.first===raw }?.second ?: raw
+    val output=if(shaping) null else model?.glb
     var generationResult by remember { mutableStateOf("No model generated") }
     var generationFailed by remember { mutableStateOf(false) }
     var wire by remember { mutableStateOf(false) }
@@ -103,6 +110,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     }
     fun invalidate() {
         session=null; variants=emptyMap(); activeVariant=RigMode.NONE; showMesh=false
+        smoothing=0f; appliedSmoothing=0f; shaped=null
         generationResult="Inputs changed. Generate a model."; generationFailed=false
     }
     fun refresh() {
@@ -152,7 +160,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
         }
     }
     fun acceptColabResult(imported:Map<RigMode,GeneratedModel>) {
-        playing=false;session=null;variants=imported
+        playing=false;session=null;variants=imported;smoothing=0f;appliedSmoothing=0f;shaped=null
         activeVariant=RigMode.NONE;showMesh=true
         generationResult="Imported Colab reconstruction"
         generationFailed=false
@@ -183,6 +191,19 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
             val generated=current.createVariant(mode,report)
             variants=variants+(mode to generated); activeVariant=mode; showMesh=true
         }
+    }
+    LaunchedEffect(raw,appliedSmoothing) {
+        val source=raw
+        if(source==null || appliedSmoothing==0f) { shaped=null; shaping=false; return@LaunchedEffect }
+        shaping=true
+        try {
+            val result=withContext(Dispatchers.Default) { reshape(source,appliedSmoothing) }
+            shaped=source to result
+        } catch(e:CancellationException) { throw e
+        } catch(e:Exception) {
+            status="Smoothing failed: "+(e.message ?: e::class.simpleName)
+            shaped=null
+        } finally { shaping=false }
     }
     LaunchedEffect(images) {
         val current=images
@@ -538,6 +559,16 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                             Text("Finer / slower",style=MaterialTheme.typography.labelSmall)
                         }
                         Text("Divides the reconstruction volume into 3D cells. More cells can capture finer geometry but require more time and memory. This does not change image or texture resolution.",
+                            style=MaterialTheme.typography.bodySmall)
+                        Text("Surface",style=MaterialTheme.typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                            Text("Sharper",style=MaterialTheme.typography.labelSmall)
+                            Text("Smoother",style=MaterialTheme.typography.labelSmall)
+                        }
+                        Slider(value=smoothing,onValueChange={smoothing=it},onValueChangeFinished={appliedSmoothing=smoothing},
+                            valueRange=-1f..1f,steps=19,enabled=raw!=null && !busy)
+                        Text(if(raw==null) "Generate a model to adjust its surface." else if(shaping) "Adjusting surface…"
+                            else "Smoothing is applied to the original surface, so it can be undone. Sharpening also amplifies noise.",
                             style=MaterialTheme.typography.bodySmall)
                         Text("Rigging",style=MaterialTheme.typography.titleMedium)
                         Text(if(session==null && variants.isNotEmpty()) "Imported variants are ready to view and export. Run Colab again to create missing variants." else "Apply either rig after reconstruction. The unrigged model remains available.")
