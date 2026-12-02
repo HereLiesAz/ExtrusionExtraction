@@ -1,38 +1,14 @@
 package com.hereliesaz.extrusionextraction.shared
 
-import kotlin.math.acos
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-private const val RADIANS_TO_DEGREES = 57.29578f
 private const val TAUBIN_LAMBDA = .5f
 private const val TAUBIN_MU = -.53f
 /** Taubin iterations at full smoothing. Measured on a synthetic figure with known geometry: 12 passes cut face-normal
  * roughness by a third without changing volume (1.538 -> 1.542 of truth), where plain Laplacian smoothing shrank it. */
 private const val SMOOTH_ITERATIONS = 12
 private const val SHARPEN_BASE_ITERATIONS = 6
-
-/** Mean angle, in degrees, between the normals of the two faces on each interior edge. 0 is flat; a clean sphere meshed
- * at this app's grid sizes measures a few degrees, a noisy fused surface tens. Edges with other than two faces are skipped.
- */
-fun faceNormalRoughness(mesh:Mesh):Float {
-    val faces=mesh.indices.size/3
-    val normals=Array(faces) { f->
-        val a=mesh.vertices[mesh.indices[f*3]]
-        (mesh.vertices[mesh.indices[f*3+1]]-a).cross(mesh.vertices[mesh.indices[f*3+2]]-a).unit()
-    }
-    val owners=HashMap<Long,Int>()
-    var sum=0.0;var count=0
-    for(f in 0 until faces) for(j in 0..2) {
-        val a=mesh.indices[f*3+j];val b=mesh.indices[f*3+(j+1)%3]
-        val key=(minOf(a,b).toLong() shl 32) or maxOf(a,b).toLong()
-        val other=owners.remove(key)
-        if(other==null) owners[key]=f else {
-            sum+=acos(normals[f].dot(normals[other]).coerceIn(-1f,1f))*RADIANS_TO_DEGREES;count++
-        }
-    }
-    return if(count==0) 0f else (sum/count).toFloat()
-}
 
 /** Smooth or sharpen a surface without changing its topology, vertex order, colors or UVs.
  *
