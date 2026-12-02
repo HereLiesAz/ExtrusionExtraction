@@ -9,7 +9,13 @@ data class Vec3(val x: Float, val y: Float, val z: Float) {
     operator fun times(s: Float) = Vec3(x*s,y*s,z*s)
     fun dot(v: Vec3) = x*v.x+y*v.y+z*v.z
     fun cross(v: Vec3) = Vec3(y*v.z-z*v.y,z*v.x-x*v.z,x*v.y-y*v.x)
-    fun unit(): Vec3 { val d=sqrt(dot(this)); return if(d>1e-10f) this*(1f/d) else Vec3(0f,1f,0f) }
+    /** This vector scaled to length one, or null when its length is not a finite value above 1e-10. */
+    fun unitOrNull(): Vec3? { val d=sqrt(dot(this)); return if(d.isFinite() && d>1e-10f) this*(1f/d) else null }
+    /** [unitOrNull], with +Y substituted for a degenerate vector. The substitute is an arbitrary direction, not a
+     * computed one: use it only where a degenerate input has no meaning to protect (shading and tangent frames);
+     * use [unitOrNull] wherever the direction is data (poses, face normals that feed a measure or a decision).
+     */
+    fun unit(): Vec3 = unitOrNull() ?: Vec3(0f,1f,0f)
     fun finite() = x.isFinite() && y.isFinite() && z.isFinite()
 }
 
