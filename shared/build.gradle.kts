@@ -16,7 +16,7 @@ kotlin {
             api(compose.foundation)
             implementation(compose.material3)
             // Conveyance design system. 0.5.1 is built on Kotlin 2.1.20 / Compose 1.8.2, matching this build.
-            implementation("com.github.HereLiesAz.convey:convey:0.5.1")
+            implementation("com.github.HereLiesAz.convey:convey:c91ef3e")
             api(compose.ui)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")

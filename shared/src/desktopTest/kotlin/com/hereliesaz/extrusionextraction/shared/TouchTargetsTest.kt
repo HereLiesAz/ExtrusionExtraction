@@ -83,10 +83,11 @@ class TouchTargetsTest {
     @Test fun everyInteractiveControlIsAtLeast48dpOnPhoneAndTablet() {
         for((w,h) in listOf(412 to 892,1280 to 800)) {
             val nodes=measure(w,h)
-            println("TOUCH $w x $h: ${nodes.size} interactive controls")
+            println("TOUCH $w x $h: ${nodes.size} interactive controls ${nodes.map { it.first }}")
             val small=nodes.filter { minOf(it.second,it.third)<48f-.5f }
             println("TOUCH $w x $h: below 48dp -> ${small.map { "${it.first} ${it.second}x${it.third}" }}")
-            assertTrue(nodes.any { it.first=="Rig" } && nodes.any { it.first=="Surface" },"preview chips must be measured")
+            assertTrue(nodes.any { it.first=="Surface" } && nodes.any { it.first=="Texture" },"preview chips must be measured")
+            assertTrue(nodes.none { it.first=="Rig" },"a model without a rig has no Rig chip")
             assertTrue(nodes.size>30,"expected the full control set, found ${nodes.size}")
             assertEquals(emptyList(),small,"controls under 48dp at ${w}x$h")
         }

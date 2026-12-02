@@ -234,6 +234,7 @@ Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.
 - [x] 4. Spinners and progress bars become `ConveyYield`; narrated gestures and the blocked hint removed
 - [x] 5. `ConveyanceTest`; touch test still 0 of 37 and 0 of 36 under 48dp
 - [x] 6. Photo removal: `ConveyReversal` residue in place of the status-line Undo (restore on tap, final after 4 s; tested)
-- [ ] 7. Remaining `enabled=` controls under Advanced and Colab: gates and offers, or removal where the state is a fact not an act
+- [x] 7. Remaining `enabled=` controls converted: `TouchAct` offers with gates and busy no-ops, absent where nothing exists to act on; `ConveyChip`/`ConveySwitch` replace Material chips and switches via a patched `convey` (`c91ef3e`); explanatory text removed (surface hint, mesh-detail paragraph, gesture instructions); source guard `noControlIsEverDisabled`
 - [x] 8. Sheet motion declared through the convey grammar (`reveal`) instead of raw springs; tested. Fling inertia is physics (`decayedVelocity`), not a meaning, and stays as is
 - [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)
+- [ ] 10. Offer the chip/switch colour patch on `convey` `main` (Kotlin 2.4 base) as a PR; repin this app to a release tag when one carries it

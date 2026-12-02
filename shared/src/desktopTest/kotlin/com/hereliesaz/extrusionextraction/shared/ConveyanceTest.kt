@@ -95,6 +95,33 @@ class ConveyanceTest {
         assertEquals(emptyList(),offenders)
     }
 
+    /** Nothing is ever disabled: a control either answers, escorts, or is not drawn. */
+    @Test fun noControlIsEverDisabled() {
+        val root=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared")
+        val offenders=listOf("App.kt","ui/Touch.kt","ui/Act.kt","ui/PhotoStrip.kt").map { File(root,it) }
+            .flatMap { f -> f.readLines().withIndex()
+                .filter { Regex("""\benabled\s*=""").containsMatchIn(it.value) }
+                .map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
+        assertEquals(emptyList(),offenders)
+    }
+
+    /** Export Colab job needs reference photos; with none it escorts to Add instead of exporting. */
+    @Test fun gatedColabExportEscortsToAdd() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
+        onNode(hasText("Advanced",substring=true) and hasClickAction()).performScrollTo().performClick(); waitForIdle()
+        val export=onNode(hasText("Export Colab job") and hasClickAction())
+        export.performScrollTo().assertIsEnabled().performClick()
+        waitUntil(timeoutMillis=5_000) { onAllNodes(hasText("Add (0/",substring=true) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** A control for something that does not exist is not drawn: no model means no Surface slider, no rig, no Rig chip. */
+    @Test fun inapplicableControlsAreAbsent() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
+        onAllNodes(hasText("Surface")).assertCountEquals(0)
+        onAllNodes(hasText("Rig")).assertCountEquals(0)
+        onAllNodes(hasText("Play") or hasText("Pause")).assertCountEquals(0)
+    }
+
     /** The sheet's motion is a declared grammar meaning, not a raw spring. */
     @Test fun sheetMotionComesFromTheGrammar() {
         val sheet=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/ui/DetentSheet.kt").readText()

@@ -9,6 +9,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import compose.conveyance.foundation.ConveyChip
+import compose.conveyance.foundation.ConveySwitch
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 
@@ -23,54 +29,45 @@ internal object Touch {
     val badge = 48.dp
 }
 
-/** Button that is at least [Touch.target] tall (or [Touch.primary] when [primary]); the label sets its width. */
+/** Chip stretched to the touch target in both dimensions, in the app's own colours. Never disabled: a chip for
+ * something that does not exist is simply not drawn. */
 @Composable
-internal fun TouchButton(onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,
-                         primary:Boolean=false,filled:Boolean=primary,content:@Composable RowScope.()->Unit) {
-    val sized=modifier.heightIn(min=if(primary) Touch.primary else Touch.target)
-    if(filled) Button(onClick,sized,enabled,content=content) else OutlinedButton(onClick,sized,enabled,content=content)
+internal fun TouchChip(selected:Boolean,onClick:()->Unit,label:String,modifier:Modifier=Modifier) {
+    val scheme=MaterialTheme.colorScheme
+    ConveyChip(label={Text(label,maxLines=2)},selected=selected,onClick=onClick,
+        modifier=modifier.heightIn(min=Touch.target).widthIn(min=Touch.target)
+            // ConveyChip draws and presses but publishes no semantics; without these a screen reader and the tests cannot see it.
+            .semantics(mergeDescendants=true) { role=Role.Button;this.selected=selected;onClick(label=null) { onClick();true } },
+        selectedColor=scheme.primaryContainer,selectedContentColor=scheme.onPrimaryContainer,
+        unselectedColor=scheme.surfaceVariant,unselectedContentColor=scheme.onSurfaceVariant)
 }
 
+/** Whole row toggles, not just the switch. */
 @Composable
-internal fun TouchTextButton(onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,
-                             content:@Composable RowScope.()->Unit) =
-    TextButton(onClick,modifier.heightIn(min=Touch.target),enabled,content=content)
-
-/** Filter chip stretched to the touch target in both dimensions. */
-@Composable
-internal fun TouchChip(selected:Boolean,onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:Boolean=true) =
-    FilterChip(selected=selected,onClick=onClick,enabled=enabled,modifier=modifier.heightIn(min=Touch.target).widthIn(min=Touch.target),
-        label={Text(label,maxLines=2)})
-
-/** Whole row toggles, not just the 20dp box. */
-@Composable
-internal fun TouchCheckRow(checked:Boolean,onChange:(Boolean)->Unit,label:String,enabled:Boolean=true,modifier:Modifier=Modifier) =
-    Row(modifier.fillMaxWidth().heightIn(min=Touch.target)
-            .toggleable(checked,enabled,Role.Checkbox,onValueChange=onChange),
+internal fun TouchSwitchRow(checked:Boolean,onChange:(Boolean)->Unit,label:String,modifier:Modifier=Modifier) {
+    val scheme=MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().heightIn(min=Touch.target).semantics(mergeDescendants=true) {}
+            .toggleable(checked,true,Role.Switch,onValueChange=onChange),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
-        Checkbox(checked,null,enabled=enabled);Text(label)
+        ConveySwitch(checked,onChange,
+            checkedTrackColor=scheme.primary,uncheckedTrackColor=scheme.surfaceVariant,
+            checkedThumbColor=scheme.onPrimary,uncheckedThumbColor=scheme.onSurfaceVariant)
+        Text(label,Modifier.weight(1f))
     }
-
-@Composable
-internal fun TouchSwitchRow(checked:Boolean,onChange:(Boolean)->Unit,label:String,enabled:Boolean=true,modifier:Modifier=Modifier) =
-    Row(modifier.fillMaxWidth().heightIn(min=Touch.target)
-            .toggleable(checked,enabled,Role.Switch,onValueChange=onChange),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(Touch.spacing)) {
-        Switch(checked,null,enabled=enabled);Text(label,Modifier.weight(1f))
-    }
+}
 
 /** Slider with a [Touch.thumb] visual thumb inside a [Touch.target] hit area. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TouchSlider(value:Float,onChange:(Float)->Unit,range:ClosedFloatingPointRange<Float>,steps:Int=0,
-                         enabled:Boolean=true,onFinished:(()->Unit)?=null,modifier:Modifier=Modifier) {
+                         onFinished:(()->Unit)?=null,modifier:Modifier=Modifier) {
     val interaction=remember { MutableInteractionSource() }
-    Slider(value=value,onValueChange=onChange,modifier=modifier.fillMaxWidth(),enabled=enabled,
+    Slider(value=value,onValueChange=onChange,modifier=modifier.fillMaxWidth(),
         valueRange=range,steps=steps,onValueChangeFinished=onFinished,interactionSource=interaction,
         thumb={
             // Material sizes the slider to its thumb, so the thumb composable carries the 48dp hit area.
             Box(Modifier.size(Touch.target),contentAlignment=Alignment.Center) {
-                SliderDefaults.Thumb(interaction,thumbSize=DpSize(Touch.thumb,Touch.thumb),enabled=enabled)
+                SliderDefaults.Thumb(interaction,thumbSize=DpSize(Touch.thumb,Touch.thumb))
             }
         })
 }
