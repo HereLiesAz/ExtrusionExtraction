@@ -53,8 +53,11 @@ private class PacketInput(private val source:InputStream,var remaining:Long):Inp
     }
 }
 
-/** Keep the desktop IPC stream and exact JVM GLB verification contract. */
-fun readModelPacket(source:InputStream,length:Long,external:Boolean=false):GeneratedModel {
+/** Keep the desktop IPC stream and exact JVM GLB verification contract. [external] has no default: true applies the
+ * allocation and content bounds for an untrusted packet, false is for same-version private IPC only, and a caller must
+ * say which it is reading.
+ */
+fun readModelPacket(source:InputStream,length:Long,external:Boolean):GeneratedModel {
     require(length>0)
     val bounded=PacketInput(source,length)
     val input=DataInputStream(bounded)

@@ -47,7 +47,7 @@ internal fun readWorkerReferences(file:File):WorkerReferences=file.readData().us
 
 /** Same-version local IPC shares the model payload codec with Colab results. */
 internal fun writeWorkerModel(file:File,model:GeneratedModel)=atomicWrite(file) { writeModelPacket(it,model) }
-internal fun readWorkerModel(file:File):GeneratedModel=file.readData().use { readModelPacket(it,file.length()) }
+internal fun readWorkerModel(file:File):GeneratedModel=file.readData().use { readModelPacket(it,file.length(),external=false) }
 
 private fun writeProgress(dir:File,value:TransferProgress) = atomicWrite(File(dir,"progress")) {
     it.writeUTF(value.label);it.writeLong(value.completed);it.writeLong(value.total ?: -1)
