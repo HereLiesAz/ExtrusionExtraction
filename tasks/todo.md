@@ -247,6 +247,6 @@ Request: "Update kotlin"; scope chosen: everything including AGP 9.5.3, matching
 - [x] 2. `shared` moves to `com.android.kotlin.multiplatform.library`; `androidApp` drops `kotlin("android")`; compileSdk 37
 - [x] 3. Native SkinTokens CMake build relocated from `shared` to `androidApp` (the KMP library plugin has no NDK support)
 - [x] 4. App pinned to `convey` main (`691365e6`); the 0.5.1-based pin is gone
-- [x] 5. `:shared:desktopTest` 179 tests, 0 failures; `:desktopApp:compileKotlin`; `:androidApp` configures (task listing resolves)
+- [x] 5. `:shared:desktopTest` 179 tests, 0 failures; `:desktopApp:compileKotlin`; `:androidApp` configures (task listing resolves); `./gradlew -p headless test` and `-p webApp compileKotlinJs` pass on Kotlin 2.4.21
 - [ ] 6. Android compile, APK packaging and the relocated native build: not verifiable here (no Android SDK or NDK)
 - [ ] 7. Root `buildscript` dependency constraints (security advisories) were written for AGP 8.7.3; re-check them against AGP 9.5.3's classpath
