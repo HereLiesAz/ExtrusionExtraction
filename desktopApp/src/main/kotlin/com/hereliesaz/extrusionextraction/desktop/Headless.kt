@@ -81,21 +81,13 @@ private suspend fun execute(plan:HeadlessPlan,acceleration:ReconstructionAcceler
     val packets=linkedMapOf<RigMode,File>()
     val bundleFailures=mutableListOf<String>()
     fun publishResult(mode:RigMode,model:GeneratedModel) {
-        val packet=File(staging,mode.name)
-        val temporary=File(staging,"bundle.part")
         try {
-            java.io.DataOutputStream(packet.outputStream().buffered()).use { writeModelPacket(it,model) }
-            val proposed=packets+(mode to packet)
-            temporary.outputStream().buffered().use { writeColabResult(it,proposed) }
-            Files.move(temporary.toPath(),File(output,"reconstruction.eeresult").toPath(),
-                StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
-            packets[mode]=packet
+            packets[mode]=publishColabBundle(staging,output,packets,mode,model)
             report("Updated importable reconstruction.eeresult")
         } catch(e:Exception) {
-            packet.delete()
             val message="Result bundle $mode: ${e.message ?: e.javaClass.simpleName}"
             bundleFailures.add(message);System.err.println(message)
-        } finally { temporary.delete() }
+        }
     }
     val failures=try {
         // Detail fallback always applies; viewpoint ordering only when references were not already ordered
@@ -121,6 +113,27 @@ private suspend fun execute(plan:HeadlessPlan,acceleration:ReconstructionAcceler
         } finally { session.close() }
     } finally { staging.deleteRecursively() }
     check(failures.isEmpty() && bundleFailures.isEmpty()) { (failures+bundleFailures).joinToString("; ") }
+}
+
+/** Stage [model] as the Colab (EER1) packet for [mode] in [staging] and atomically replace
+ * `reconstruction.eeresult` in [output] with the envelope of [packets] plus this one. The packet is
+ * written through [writeColabModelPacket], so a baked normal map never reaches an EER1 result (the app
+ * and web importers reject it). On failure nothing is published and the staged packet is removed;
+ * the caller records the packet only on success. Returns the staged packet file.
+ */
+internal fun publishColabBundle(staging:File,output:File,packets:Map<RigMode,File>,mode:RigMode,model:GeneratedModel):File {
+    val packet=File(staging,mode.name)
+    val temporary=File(staging,"bundle.part")
+    try {
+        java.io.DataOutputStream(packet.outputStream().buffered()).use { writeColabModelPacket(it,model) }
+        temporary.outputStream().buffered().use { writeColabResult(it,packets+(mode to packet)) }
+        Files.move(temporary.toPath(),File(output,"reconstruction.eeresult").toPath(),
+            StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+        return packet
+    } catch(e:Exception) {
+        packet.delete()
+        throw e
+    } finally { temporary.delete() }
 }
 
 /** Independent variants preserve completed exports. Cancellation is never treated as an ordinary failure. */
