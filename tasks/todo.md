@@ -192,3 +192,48 @@ Offline method: a synthetic ground-truth figure (SDF box head, capsule limbs, re
 - **6. MoGe-2 ViT-S normal, negative.** MIT licence, 141 MB. It explains far more photo luminance (R2 0.26-0.30) but that is circular: it is an image-to-normal network and reads the same shading. Against ground truth on the synthetic figure it recovers no relief (correlation -0.01 to +0.01) with 23-36 degrees mean angle error, against +0.63 to +0.73 and 10-11 degrees for depth gradients, and it disagrees with the depth normals by 26-29 degrees on the real photos. Synthetic renders are a domain gap, so this is a weak negative; the 141 MB cost is not justified by anything measured. Not shipped.
 - **7. Measures on the nine images** (headless pipeline, same inputs, `origin/main` vs this branch; `rig none`, default 72 cells): face-normal roughness 23.2 -> 16.2 degrees, faces 78,466 -> 47,244 (smoother surfaces merge more), GLB 13.6 -> 21.1 MB (second PNG plus tangents), normal map present. Renders (front, side, three-quarter, back): the old mesh is stair-stepped with spikes and floor fragments; the new one is a smooth solid with the face legible. Normalized extents go from 0.508 x 1 x 0.667 to 0.542 x 1 x 0.745, i.e. the new mesh is relatively wider because thin spikes that set the old height are gone, so normalized volume rises 0.0382 -> 0.0483 and is not a shrinkage measure. In world units the blur reduces volume on the real views (all9 0.00046 -> 0.00036, large4 0.00057 -> 0.00048 for one pass; area -44% and -37%). Synthetic truth shows this is inflation being removed: volume/truth 1.52 -> 1.38 (1.54 -> 1.40 at 0.4% noise) with RMS distance unchanged or lower (6.01 -> 5.89 mm, 6.85 -> 6.11 mm) at field sigma 1.0.
 - **Open:** fusion inflates surfaces by about 3 voxels near silhouettes (volume 1.4-1.5x truth on the synthetic figure); this is the price of not shattering on real DA3 data and is not addressed here. The in-app preview shades with mesh normals only; the normal map is visible in exported GLBs and other viewers.
+
+## Touch-centric app
+
+Request: the entire app needs to be touch-centric. Decisions (user): gestures in scope; preview-first layout with a bottom sheet; Android and desktop (desktop keeps mouse and keyboard working, and gains touch-screen sizing); web untouched but must still compile.
+
+Findings (`App.kt`, 694 lines, one composable): the preview only rotates by one-finger drag (`SurfacePreview`, `detectDragGestures`); reordering uses a 32dp "Drag" strip under each 96dp thumbnail and a separate `Remove` text button; buttons, chips and checkboxes are Material defaults (about 40dp tall, 32dp chips, 24dp checkboxes; Material pads their touch bounds to 48dp, but the visible controls and the spacing between them stay small); the page is a single dense scroll holding about thirty controls, with Colab (about ten buttons, a 32-character code field) in the main flow; on desktop it splits left/right, on narrow windows the preview is 220dp tall. The preview is a software rasteriser (`renderModelPreview`, 504x504) with no zoom or pan parameters.
+
+- [x] 1. Touch metrics: one `Touch` object (48dp minimum target, 12dp spacing, 56dp primary action) and wrappers (`TouchButton`, `TouchChip`, `TouchCheckRow`, `TouchSwitchRow`, `TouchSlider` with a 32dp thumb in a 48dp hit area) so every control meets the minimum; no behaviour change
+- [x] 2. Split `App.kt` into section composables (Photos, Generate, Surface and rig, Models, Colab) so a sheet can host them; state stays in `App`; no logic change
+- [x] 3. Preview-first layout: full-bleed preview; bottom sheet with three detents (peek: progress, status and the one primary action; half: photos and surface; full: everything); Colab and model management folded into an "Advanced" section; same structure on desktop, side sheet when the window is wider than tall
+- [x] 4. Preview gestures: pinch zoom, two-finger pan, double-tap reset, fling inertia on rotation; renderer gets `zoom` and `pan` parameters; reference images get pinch zoom and pan; mouse wheel zoom and right-drag pan added on desktop
+- [x] 5. Photo strip: tap selects, long-press then drag reorders (replaces the 32dp strip), a 48dp remove badge on each thumbnail with undo in the status line, larger thumbnails
+- [x] 6. Tests: pure gesture and layout maths in `commonTest` (zoom clamp, pan bounds, inertia decay, reorder index from drag offset, detent snapping); Compose UI tests asserting every interactive node is at least 48dp and the sheet detents work, if the desktop ui-test artefact resolves offline, otherwise a measured-size check through an offscreen scene; existing tests unchanged and green
+- [x] 7. Measures: before/after screenshots at phone and tablet sizes, count of controls below 48dp (target zero), taps to generate from a cold start (target: fewer than now), all recorded here
+- [x] 8. Docs (`docs/ARCHITECTURE.md`), full `:shared:desktopTest`, headless tests, desktop, Android and web compiles; draft PR and subscribe
+
+Results (measured with `TouchTargetsTest` and `TouchScreenshots`, same harness on the old and new app, phone 412x892dp and tablet 1280x800dp):
+
+| measure | before | after |
+|---|---|---|
+| interactive controls under 48dp (laid-out size) | 30 of 30, phone and tablet | 0 of 37 (phone), 0 of 36 (tablet), with a model showing and Advanced open |
+| Add and Generate visible at cold start without scrolling | neither, phone and tablet | both, phone and tablet |
+| taps from cold start to a running generation | Add, scroll to Generate, Generate | Add, Generate |
+| sliders: hit area | 32dp thumb box | 48dp |
+
+Notes: Material already pads touch bounds to 48dp for buttons, so the gain is visible size, spacing and reachability; the slider hit area was genuinely 32dp. Collapsed or clipped nodes report empty bounds, so the test scrolls each control into view and falls back to laid-out size. Screenshots (not committed) were rendered with `EE_SCREENS=<dir> ./gradlew :shared:desktopTest --tests '*TouchScreenshots'`. Compose UI tests needed `compose.uiTest` in `shared` desktopTest; it resolved online, so CI must be online for that configuration. The web build excludes `ui/`. Android was not compiled here (no SDK); CI covers it.
+
+Not verifiable here: feel on a real touch device (inertia, long-press timing, sheet fling). Those get sensible Material defaults and are listed as unconfirmed.
+
+
+## Conveyance standard and the convey library
+
+Request: "You need to use the conveyance design standard and the convey library". Scope taken as both the rules and the components.
+
+Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.8.2, so no toolchain upgrade. It ships Java 21 bytecode, so the Compose modules moved from JDK 17 to 21 (the first test run failed with `UnsupportedClassVersionError` until they did). `ConveyChip` and `ConveySwitch` hard-code the Material baseline dark palette (lilac), unlike this app's teal scheme, and expose no colour parameter; `ConveyOffer` takes `targetColor`. `ConveyOffer` sets its content colour to white when none is given.
+
+- [x] 1. Dependency: JitPack repository (content-filtered), `convey:0.5.1` in `shared` commonMain, JDK 21 for `shared`, `desktopApp`, `androidApp`
+- [x] 2. `ConveySystem` root; one Hero (Generate)
+- [x] 3. Generate and Export become gated `ConveyOffer`s; blocked press escorts (Add, Generate); no disabled primary acts
+- [x] 4. Spinners and progress bars become `ConveyYield`; narrated gestures and the blocked hint removed
+- [x] 5. `ConveyanceTest`; touch test still 0 of 37 and 0 of 36 under 48dp
+- [x] 6. Photo removal: `ConveyReversal` residue in place of the status-line Undo (restore on tap, final after 4 s; tested)
+- [ ] 7. Remaining `enabled=` controls under Advanced and Colab: gates and offers, or removal where the state is a fact not an act
+- [x] 8. Sheet motion declared through the convey grammar (`reveal`) instead of raw springs; tested. Fling inertia is physics (`decayedVelocity`), not a meaning, and stays as is
+- [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)

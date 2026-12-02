@@ -4,10 +4,12 @@ import kotlin.math.*
 
 /** Orthographic, depth-tested preview of the exact exported mesh and UV atlas.
  * Wire edges use projected pixel distances; the rig is an X-ray overlay.
+ * [view] zooms and pans the camera; the identity view is the framed whole model.
  * A missing atlas uses the mesh's linear vertex colors rather than inventing a texture.
  */
 internal fun renderModelPreview(model:GeneratedModel,texturePixels:IntArray?,yaw:Float,pitch:Float,
-                                textured:Boolean,wire:Boolean,skeleton:Boolean,checkpoint:()->Unit={}):ViewImage {
+                                textured:Boolean,wire:Boolean,skeleton:Boolean,view:ViewTransform=ViewTransform(),
+                                checkpoint:()->Unit={}):ViewImage {
     val mesh=model.mesh
     val n=IMAGE_SIZE
     val pixels=IntArray(n*n){0xff202428.toInt()}
@@ -16,12 +18,12 @@ internal fun renderModelPreview(model:GeneratedModel,texturePixels:IntArray?,yaw
         (mesh.vertices.minOf{it.y}+mesh.vertices.maxOf{it.y})/2,
         (mesh.vertices.minOf{it.z}+mesh.vertices.maxOf{it.z})/2)
     val extent=mesh.vertices.maxOf{val p=it-center;sqrt(p.dot(p))}.coerceAtLeast(.001f)
-    val scale=n*.43f/extent
+    val scale=n*.43f/extent*view.zoom
     val cy=cos(yaw);val sy=sin(yaw);val cp=cos(pitch);val sp=sin(pitch)
     fun project(v:Vec3):Vec3 {
         val p=v-center
         val x=p.x*cy+p.z*sy;val z=-p.x*sy+p.z*cy
-        return Vec3(n/2f+x*scale,n/2f-(p.y*cp-z*sp)*scale,p.y*sp+z*cp)
+        return Vec3(n*(.5f+view.panX)+x*scale,n*(.5f+view.panY)-(p.y*cp-z*sp)*scale,p.y*sp+z*cp)
     }
     val projected=mesh.vertices.map(::project)
     val atlas=model.atlas
