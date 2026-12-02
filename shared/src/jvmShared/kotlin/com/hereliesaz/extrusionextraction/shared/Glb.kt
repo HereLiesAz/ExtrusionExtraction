@@ -79,10 +79,14 @@ fun writeGlb(mesh:Mesh,rig:Rig?,atlas:TextureAtlas?=null):ByteArray {
         val wa=accessor(weights.array(),5126,v.size,"VEC4",34962)
         attributes+=""" ,"JOINTS_0":$ia,"WEIGHTS_0":$wa"""
         val inverse=buffer(rig.joints.size*64)
+        // Node numbers (joint index + 1) of each joint's children, in joint order; built once rather than by scanning every
+        // joint for every joint, which is quadratic and a learned rig may have up to 65,535 joints.
+        val children=Array(rig.joints.size) { mutableListOf<Int>() }
+        rig.joints.forEachIndexed { i,j -> if(j.parent in children.indices) children[j.parent].add(i+1) }
         rig.joints.forEachIndexed { i,j ->
             val p=j.position
             val local=if(j.parent<0) p else p-rig.joints[j.parent].position
-            val kids=rig.joints.indices.filter { rig.joints[it].parent==i }.map { it+1 }
+            val kids=children[i]
             nodes.add("""{"name":"${j.name}","translation":[${local.x},${local.y},${local.z}]${if(kids.isEmpty()) "" else ",\"children\":$kids"}}""")
             floatArrayOf(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,-p.x,-p.y,-p.z,1f).forEach { inverse.putFloat(it) }
         }
