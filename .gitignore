@@ -11,5 +11,13 @@ out/
 .kotlin/
 local.properties
 *.onnx
+# Model weights fetched at run time (SkinTokens GGUF bundles), never committed.
+*.gguf
+# Signing material and release binaries stay out of the tree.
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
 
 __pycache__/

@@ -42,10 +42,16 @@ class TouchTargetsTest {
             it.config.contains(SemanticsActions.SetText)
     }
 
+    /** Interactive controls as (label, width dp, height dp). Semantics sizes are pixels, so they are divided by the
+     * density the content was actually composed with; comparing raw pixels to 48dp is only right at density 1.0. */
     private fun measure(width:Int,height:Int):List<Triple<String,Float,Float>> {
         val found=mutableListOf<Triple<String,Float,Float>>()
         runComposeUiTest {
-            setContent { Box(Modifier.size(width.dp,height.dp)) { TestApp(listOf("front","left","back","right").map(::image)) } }
+            var pixelsPerDp=0f
+            setContent {
+                pixelsPerDp=LocalDensity.current.density
+                Box(Modifier.size(width.dp,height.dp)) { TestApp(listOf("front","left","back","right").map(::image)) }
+            }
             onNode(hasText("Begin") and hasClickAction()).performClick()
             waitForIdle()
             onNode(hasText("Generate") and hasClickAction()).performClick()
@@ -55,6 +61,7 @@ class TouchTargetsTest {
                     ?: n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.joinToString()
                     ?: "#${n.id}"
             fun sweep() {
+                assertTrue(pixelsPerDp>0f,"the composition density was not captured")
                 val count=onAllNodes(interactive).fetchSemanticsNodes().size
                 for(i in 0 until count) {
                     val target=onAllNodes(interactive)[i]
@@ -62,11 +69,11 @@ class TouchTargetsTest {
                     waitForIdle()
                     val node=target.fetchSemanticsNode()
                     // Touch bounds are the area Compose actually hit-tests; clipped nodes can report empty bounds, so the
-                    // laid-out size is the floor.
+                    // laid-out size is the floor. Pixels are divided by the density the content was composed with.
                     val b=node.touchBoundsInRoot
                     val w=if(b.isEmpty) node.size.width.toFloat() else minOf(b.width,node.size.width.toFloat())
                     val h=if(b.isEmpty) node.size.height.toFloat() else minOf(b.height,node.size.height.toFloat())
-                    found+=Triple(describe(node),w,h)
+                    found+=Triple(describe(node),w/pixelsPerDp,h/pixelsPerDp)
                 }
             }
             sweep()                                                   // the stage: layers, strip, Hero

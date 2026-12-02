@@ -25,15 +25,26 @@ The checkpoint uses four calibrated views per inference. Larger reference sets u
 
 ## Build
 
-JDK 17, Android SDK 35 and Gradle wrapper. On Windows use `gradlew.bat`.
+Prerequisites:
+
+- **JDK 21** for the Compose modules (`shared`, `desktopApp`, `androidApp`): the convey library ships Java 21 bytecode and their toolchains are pinned to 21. Gradle itself can run on JDK 17 provided a JDK 21 is installed for the toolchains (CodeQL's autobuild does this; `androidApp/build.gradle.kts` pins the lint JDK for that case), but the local verification here ran Gradle on 21. `headless/` pins JDK 17, and so does the Colab worker packaging script (`scripts/package_colab_worker.sh`); JDK 17 is not needed for anything else. `webApp/` has no JVM toolchain of its own and builds on whichever JDK runs Gradle.
+- **Android SDK** platform `android-37.0` and build-tools `36.0.0` or newer (`compileSdk = 37`), only for `shared` and `androidApp`. Point `ANDROID_HOME` at it or put `sdk.dir=/path/to/android-sdk` in `local.properties`. `desktopApp`, `headless` and `webApp` do not need it.
+- The Gradle wrapper (9.9.3, distribution checksum pinned in `gradle/wrapper/gradle-wrapper.properties`). On Windows use `gradlew.bat`.
+- Network access to Maven Central, Google's Maven repository, the Gradle plugin portal and JitPack on a cold cache; see "Build failures from rate limiting" below.
+
+Dependency versions live in one place, `gradle/libs.versions.toml`, shared by the root, `headless/` and `webApp/` builds. Artifact checksums are verified against `gradle/verification-metadata.xml` for the root build; see [architecture](docs/ARCHITECTURE.md) for how to regenerate it.
 
 - Android/ChromeOS APK: `./gradlew :androidApp:assembleDebug`
 - Desktop development: `./gradlew :desktopApp:run`
 - Native installer on each host OS: `./gradlew :desktopApp:packageDistributionForCurrentOS` (MSI, DMG, DEB; installers are not cross-built).
-- Shared tests: `./gradlew :shared:desktopTest`
+- Tests: `./gradlew :shared:desktopTest :androidApp:testDebugUnitTest`, `./gradlew -p headless test`, `./gradlew -p webApp jsTest` (needs a Chrome or Chromium; set `CHROME_BIN`), `python3 -m unittest discover -s scripts -p 'test_*.py'`
 - Web development: `./gradlew -p webApp jsBrowserDevelopmentRun`
-- Static web distribution: `./gradlew -p webApp jsBrowserDistribution` (serve `webApp/build/dist/js/productionExecutable`). See [web workspace](docs/WEB.md).
+- Static web distribution: `./gradlew -p webApp jsBrowserDistribution` (serve `webApp/build/dist/js/productionExecutable`). See [web workspace](docs/WEB.md); the same distribution is published on GitHub Pages by the central workflow catalog.
 - Optional pinned native rigging preparation/build: `python scripts/build_skintokens.py` (`--prepare-only` for Android). See [native integration](docs/SKINTOKENS.md).
+
+Pull requests currently get only GitHub-managed checks (CodeQL, dependency submission); the test commands above are what to run before opening one. What runs where, and what has been requested of the central catalog, is in [Automated checks](docs/WEB.md#automated-checks).
+
+**Build failures from rate limiting.** A build with an empty Gradle cache can fail with `Received status code 429 from server: Too Many Requests` from Maven Central. That is rate limiting of shared network addresses, not a problem with the project: run the same command again (Gradle keeps what it already downloaded), or set `-PmavenMirror=<url>` / `EE_MAVEN_MIRROR=<url>` to put a Maven mirror in front. Details in [architecture](docs/ARCHITECTURE.md#build-versions-and-supply-chain).
 
 Release packaging is requested through the central HereLiesAz workflow catalog, not a repository-local workflow implementation. The central packaging workflow requires a successful native matrix and Linux model-backed smoke test before publication. Main-branch builds produce immutable `vMAJOR.MINOR.PATCH.BUILD` tags and append five architecture-specific installers, the Colab Linux worker when available, plus `SHA256SUMS-MAJOR.MINOR.PATCH.BUILD.txt` to the accumulating `vMAJOR.MINOR` release on the [GitHub Releases page](https://github.com/HereLiesAz/ExtrusionExtraction/releases). The central publisher rejects asset collisions with differing bytes; superseded builds are skipped before publication. Existing releases are retained. The Android publisher requires the configured `KEYSTORE_RAW`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` secrets in the `ExtrusionExtraction` environment of the central workflows repository. Missing credentials block the complete prerelease. Android release builds use an explicit positive `eeReleaseVersionCode` supplied by the central workflow, and the unsigned APK is signed only by the isolated publisher using configured release credentials. No debug-signed APK is a release asset. Desktop installers remain unsigned/unnotarized until platform signing is configured. macOS DMG installer metadata uses product major + 1 to satisfy its positive-major requirement while preserving the canonical product version in version.properties, Android and other desktop packages.
 
