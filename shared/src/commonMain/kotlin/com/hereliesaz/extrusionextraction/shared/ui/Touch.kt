@@ -59,13 +59,18 @@ internal fun TouchSwitchRow(checked:Boolean,onChange:(Boolean)->Unit,label:Strin
         Switch(checked,null,enabled=enabled);Text(label,Modifier.weight(1f))
     }
 
-/** Slider with a [Touch.thumb] thumb inside a full-height hit area. */
+/** Slider with a [Touch.thumb] visual thumb inside a [Touch.target] hit area. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TouchSlider(value:Float,onChange:(Float)->Unit,range:ClosedFloatingPointRange<Float>,steps:Int=0,
                          enabled:Boolean=true,onFinished:(()->Unit)?=null,modifier:Modifier=Modifier) {
     val interaction=remember { MutableInteractionSource() }
-    Slider(value=value,onValueChange=onChange,modifier=modifier.fillMaxWidth().heightIn(min=Touch.target),enabled=enabled,
+    Slider(value=value,onValueChange=onChange,modifier=modifier.fillMaxWidth(),enabled=enabled,
         valueRange=range,steps=steps,onValueChangeFinished=onFinished,interactionSource=interaction,
-        thumb={ SliderDefaults.Thumb(interaction,thumbSize=DpSize(Touch.thumb,Touch.thumb),enabled=enabled) })
+        thumb={
+            // Material sizes the slider to its thumb, so the thumb composable carries the 48dp hit area.
+            Box(Modifier.size(Touch.target),contentAlignment=Alignment.Center) {
+                SliderDefaults.Thumb(interaction,thumbSize=DpSize(Touch.thumb,Touch.thumb),enabled=enabled)
+            }
+        })
 }

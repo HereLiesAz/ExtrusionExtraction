@@ -30,10 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 
-/** Put [image] back at [index] (clamped), retaining the list object when it is already present. */
-internal fun restoreReference(images:List<ViewImage>,image:ViewImage,index:Int):List<ViewImage> =
-    if(images.any { it===image }) images else images.toMutableList().apply { add(index.coerceIn(0,size),image) }
-
 /** Reference thumbnails. Tap selects; press and hold, then drag sideways, reorders; swipe a thumbnail up or down,
  * or tap its corner badge, removes it. Every target is at least [Touch.target] wide and tall.
  */

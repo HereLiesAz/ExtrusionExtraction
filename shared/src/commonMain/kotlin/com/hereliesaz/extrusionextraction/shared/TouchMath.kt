@@ -62,3 +62,7 @@ internal fun snapDetent(height:Float,velocity:Float,heights:List<Float>,lookahea
 internal const val DISMISS_FRACTION = .45f
 
 internal fun swipeDismisses(offset:Float,extent:Float)=extent>0f && abs(offset)>=extent*DISMISS_FRACTION
+
+/** Put [image] back at [index] (clamped), retaining the list object when it is already present. */
+internal fun restoreReference(images:List<ViewImage>,image:ViewImage,index:Int):List<ViewImage> =
+    if(images.any { it===image }) images else images.toMutableList().apply { add(index.coerceIn(0,size),image) }

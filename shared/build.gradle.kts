@@ -24,6 +24,13 @@ kotlin {
             kotlin.srcDir("src/jvmShared/kotlin")
             dependencies { implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0") }
         }
+        val desktopTest by getting {
+            dependencies {
+                @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
+                implementation(compose.uiTest)
+                implementation(compose.desktop.currentOs)
+            }
+        }
         val desktopMain by getting {
             kotlin.srcDir("src/jvmShared/kotlin")
             dependencies { implementation("com.microsoft.onnxruntime:onnxruntime:1.22.0") }

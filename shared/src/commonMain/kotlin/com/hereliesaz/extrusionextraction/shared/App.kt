@@ -421,15 +421,9 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                 Text("Use your own Google account in the actual Colab notebook. Export an ordered job and upload it there. Local reconstruction remains available.",
                                     style=MaterialTheme.typography.bodySmall)
                                 Text("Remote rig variants (unrigged always included)",style=MaterialTheme.typography.labelMedium)
-                                Row(verticalAlignment=Alignment.CenterVertically) {
-                                    Checkbox(checked=colabTemplate,onCheckedChange={colabTemplate=it},enabled=!busy)
-                                    Text("Humanoid T-pose")
-                                }
-                                Row(verticalAlignment=Alignment.CenterVertically) {
-                                    Checkbox(checked=colabLearned,onCheckedChange={colabLearned=it},enabled=!busy)
-                                    Text("SkinTokens")
-                                }
-                                OutlinedButton(enabled=!busy && images.size>=VIEW_COUNT,onClick={
+                                TouchCheckRow(colabTemplate,{colabTemplate=it},"Humanoid T-pose",!busy)
+                                TouchCheckRow(colabLearned,{colabLearned=it},"SkinTokens",!busy)
+                                TouchButton(filled=false,enabled=!busy && images.size>=VIEW_COUNT,onClick={
                                     val job=ColabJob(images.toList(),resolution.toInt(),automaticMask,colabTemplate,colabLearned)
                                     begin("Preparing Colab job")
                                     scope.launch {
@@ -455,18 +449,18 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                         style=MaterialTheme.typography.bodySmall)
                                 }
                                 if(!desktop) {
-                                    Button(enabled=!busy,onClick={launchNotebook(ColabBrowserRequest.PANEL)}) {
+                                    TouchButton(filled=true,enabled=!busy,onClick={launchNotebook(ColabBrowserRequest.PANEL)}) {
                                         Text(if(colabBrowserSurface==null)"Open Colab panel" else "Open Colab panel again")
                                     }
                                 }
-                                OutlinedButton(enabled=!busy,onClick={launchNotebook(ColabBrowserRequest.BROWSER)}) {
+                                TouchButton(filled=false,enabled=!busy,onClick={launchNotebook(ColabBrowserRequest.BROWSER)}) {
                                     Text(if(desktop && colabBrowserSurface==null)"Open Colab notebook" else "Open in browser")
                                 }
                                 if(colabBrowserSurface!=null) {
                                     Text("Browser launch is not a runtime connection. To resume a running notebook, use its existing browser tab.",
                                         style=MaterialTheme.typography.labelSmall)
                                 }
-                                OutlinedButton(enabled=!busy,onClick={
+                                TouchButton(filled=false,enabled=!busy,onClick={
                                     begin("Importing Colab result")
                                     importColabResult { result->
                                         busy=false;transfer=null
@@ -482,7 +476,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                 Text("Google-authorized transfers · Experimental",style=MaterialTheme.typography.titleSmall)
                                 Text("Run the notebook's pairing cell first. Select its existing runtime below. No runtime is created or deleted by the app.",
                                     style=MaterialTheme.typography.bodySmall)
-                                OutlinedButton(enabled=!busy,onClick={
+                                TouchButton(filled=false,enabled=!busy,onClick={
                                     begin("Authorizing Google")
                                     try {
                                         authorizeColab { result->
@@ -512,22 +506,22 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                     } catch(e:Exception) {busy=false;status=e.message ?: "Google authorization unavailable."}
                                 }) { Text(if(colabTransfer==null)"Authorize Google" else "Authorize again / refresh runtimes") }
                                 if(colabTransfer!=null) {
-                                    TextButton(enabled=!busy,onClick={
+                                    TouchTextButton(enabled=!busy,onClick={
                                         colabTransfer=null;colabRuntime=null;colabRuntimes=emptyList()
                                         colabCode="";pairedCode=null;colabSnapshot=null;colabStatusError=null
                                         status="Disconnected from Colab API."
                                     }) { Text("Disconnect API") }
                                     for(runtime in colabRuntimes) {
-                                        FilterChip(selected=colabRuntime==runtime,enabled=!busy,onClick={
+                                        TouchChip(selected=colabRuntime==runtime,enabled=!busy,onClick={
                                             colabRuntime=runtime;pairedCode=null;colabSnapshot=null;colabStatusError=null
-                                        },label={Text(runtime.name+" · "+runtime.description,maxLines=2)})
+                                        },label=runtime.name+" · "+runtime.description)
                                     }
                                     OutlinedTextField(value=colabCode,onValueChange={
                                         colabCode=it.trim().take(32);pairedCode=null;colabSnapshot=null;colabStatusError=null
                                     },enabled=!busy,singleLine=true,label={Text("Notebook pairing code")})
-                                    OutlinedButton(enabled=!busy && colabRuntime!=null && colabCode.length==32,onClick={
-                                        val client=colabTransfer ?: return@OutlinedButton
-                                        val runtime=colabRuntime ?: return@OutlinedButton
+                                    TouchButton(filled=false,enabled=!busy && colabRuntime!=null && colabCode.length==32,onClick={
+                                        val client=colabTransfer ?: return@TouchButton
+                                        val runtime=colabRuntime ?: return@TouchButton
                                         val code=colabCode
                                         transferColab("Verifying notebook pairing") {
                                             client.pair(runtime,code);pairedCode=code
@@ -545,19 +539,19 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                             Text("Cancellation requested; not yet confirmed.",style=MaterialTheme.typography.bodySmall)
                                         if(observed.resultAvailable) Text("A completed result is available.",style=MaterialTheme.typography.bodySmall)
                                     }
-                                    OutlinedButton(enabled=!busy && paired,onClick={
-                                        val client=colabTransfer ?: return@OutlinedButton
-                                        val runtime=colabRuntime ?: return@OutlinedButton
-                                        val code=pairedCode ?: return@OutlinedButton
+                                    TouchButton(filled=false,enabled=!busy && paired,onClick={
+                                        val client=colabTransfer ?: return@TouchButton
+                                        val runtime=colabRuntime ?: return@TouchButton
+                                        val code=pairedCode ?: return@TouchButton
                                         transferColab("Checking notebook status") {
                                             colabSnapshot=client.snapshot(runtime,code)
                                             "Notebook status refreshed."
                                         }
                                     }) { Text("Refresh notebook status") }
-                                    Button(enabled=!busy && paired && colabSnapshot?.canSubmit==true && images.size>=VIEW_COUNT,onClick={
-                                        val client=colabTransfer ?: return@Button
-                                        val runtime=colabRuntime ?: return@Button
-                                        val code=pairedCode ?: return@Button
+                                    TouchButton(filled=true,enabled=!busy && paired && colabSnapshot?.canSubmit==true && images.size>=VIEW_COUNT,onClick={
+                                        val client=colabTransfer ?: return@TouchButton
+                                        val runtime=colabRuntime ?: return@TouchButton
+                                        val code=pairedCode ?: return@TouchButton
                                         val job=ColabJob(images.toList(),resolution.toInt(),automaticMask,colabTemplate,colabLearned)
                                         transferColab("Sending reference job to Colab") {
                                             client.upload(runtime,code,job)
@@ -565,20 +559,20 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                                             "Job uploaded. Run the reconstruction cell in the paired notebook."
                                         }
                                     }) { Text("Send job to notebook") }
-                                    OutlinedButton(enabled=!busy && paired && colabSnapshot?.canCancel==true,onClick={
-                                        val client=colabTransfer ?: return@OutlinedButton
-                                        val runtime=colabRuntime ?: return@OutlinedButton
-                                        val code=pairedCode ?: return@OutlinedButton
+                                    TouchButton(filled=false,enabled=!busy && paired && colabSnapshot?.canCancel==true,onClick={
+                                        val client=colabTransfer ?: return@TouchButton
+                                        val runtime=colabRuntime ?: return@TouchButton
+                                        val code=pairedCode ?: return@TouchButton
                                         transferColab("Requesting job cancellation") {
                                             client.cancel(runtime,code)
                                             colabSnapshot=client.snapshot(runtime,code)
                                             "Cancellation requested. Refresh status for confirmation."
                                         }
                                     }) { Text("Cancel reconstruction job") }
-                                    OutlinedButton(enabled=!busy && paired && colabSnapshot?.resultAvailable==true,onClick={
-                                        val client=colabTransfer ?: return@OutlinedButton
-                                        val runtime=colabRuntime ?: return@OutlinedButton
-                                        val code=pairedCode ?: return@OutlinedButton
+                                    TouchButton(filled=false,enabled=!busy && paired && colabSnapshot?.resultAvailable==true,onClick={
+                                        val client=colabTransfer ?: return@TouchButton
+                                        val runtime=colabRuntime ?: return@TouchButton
+                                        val code=pairedCode ?: return@TouchButton
                                         transferColab("Retrieving Colab result") {
                                             acceptColabResult(client.download(runtime,code))
                                             "Colab result imported."
