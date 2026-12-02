@@ -5,7 +5,8 @@ data class Joint(val name:String,val parent:Int,val position:Vec3)
 /** Four joint indices and normalized weights per vertex. */
 class Rig(val joints:List<Joint>,val indices:IntArray,val weights:FloatArray)
 
-/** Experimental humanoid T-pose template. Mesh-aware learned rigging is not implemented.
+/** Experimental humanoid T-pose template (the [RigMode.TEMPLATE] path): fixed joint heights for a unit-height mesh, with lateral positions scaled
+ * by the mesh's half-width. Learned rigging is a separate path ([RigMode.LEARNED], [decodeLearnedRig]) and never falls back to this one.
  * The first reference must face an upright subject with extended arms.
  */
 fun humanoidJoints(mesh:Mesh):List<Joint> {

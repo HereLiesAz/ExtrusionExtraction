@@ -256,7 +256,8 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     val atlasLimit=listOf(32,16,8).map{(4096/it)*(4096/it)}
         .firstOrNull{faceCount<=it} ?: faceCount
     val refinement=if(rig==RigMode.LEARNED && bound!=null) {
-        progress("Refining learned joint regions")
+        val skip=refinementSkipReason(optimized,bound)
+        progress(if(skip==null) "Refining learned joint regions" else "Learned joint refinement skipped: $skip")
         val proposed=refineBends(optimized,bound,atlasLimit) { context.ensureActive() }
         val checked=if(proposed.mesh===optimized) true else try {
             val validated=repairMesh(proposed.mesh) { context.ensureActive() }

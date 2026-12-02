@@ -4,9 +4,10 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /** Fine and coarse Gaussian scales (pixels) of the depth-normal detail band.
- * Measured on a synthetic figure with known relief: depth gradients at 3px recover the relief
- * signal at +0.56..+0.73 correlation (10-13 degrees of angle error under 0.4% depth noise),
- * and explain more band-pass photo shading than mesh-scale normals on the real view sets.
+ * Offline results recorded in tasks/todo.md (a Python experiment outside this repository, not reproducible from here): on a
+ * synthetic figure with known relief, depth gradients at 3px recover the relief signal at +0.56..+0.73 correlation
+ * (10-13 degrees of angle error under 0-0.4% depth noise), and on the real view sets they explain more band-pass photo
+ * shading than mesh-scale normals (R2 0.082 against 0.022 on one set, 0.030 against 0.011 on the other).
  * The coarse scale is what the mesh already carries; only the difference is baked.
  */
 internal const val DETAIL_FINE_SIGMA = 3f

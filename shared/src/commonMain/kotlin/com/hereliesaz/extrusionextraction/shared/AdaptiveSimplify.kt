@@ -21,7 +21,7 @@ fun simplifySurface(mesh:Mesh, maxDisplacement:Float=.015f, passes:Int=3,
         fun at(i:Int)=if(i==replacement || i==other) p else vertices[i]
         return (at(f[1])-at(f[0])).cross(at(f[2])-at(f[0]))
     }
-    repeat(passes) {
+    for(pass in 0 until passes) {
         checkpoint()
         val incident=Array(vertices.size){mutableListOf<Int>()}
         val neighbors=Array(vertices.size){mutableSetOf<Int>()}
@@ -84,7 +84,8 @@ fun simplifySurface(mesh:Mesh, maxDisplacement:Float=.015f, passes:Int=3,
             vertices[a]=midpoint;colors[a]=(colors[a]+colors[b])*.5f;radius[a]=newRadius
             remap[b]=a;count++
         }
-        if(count==0) return@repeat
+        // Nothing collapsed, so the next pass would see the same mesh and collapse nothing either.
+        if(count==0) break
         faces=faces.mapNotNull{f->
             val a=remap[f[0]];val b=remap[f[1]];val c=remap[f[2]]
             if(a==b || b==c || c==a) null else intArrayOf(a,b,c)

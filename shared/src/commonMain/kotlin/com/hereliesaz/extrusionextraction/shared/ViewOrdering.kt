@@ -8,11 +8,13 @@ import kotlin.math.roundToLong
 /** Optical center, viewing direction and image-down direction in one world frame. */
 class ViewPose(val center:Vec3,val forward:Vec3,val down:Vec3)
 
-/** Extract a pose from a DA3 world-to-camera matrix (row-major 3x4). */
+/** Extract a pose from a DA3 world-to-camera matrix (row-major 3x4). Rejects a matrix whose forward or down row is zero. */
 fun viewPose(view:CameraView):ViewPose {
     val e=view.extrinsic
     val center=Vec3(-(e[0]*e[3]+e[4]*e[7]+e[8]*e[11]),-(e[1]*e[3]+e[5]*e[7]+e[9]*e[11]),-(e[2]*e[3]+e[6]*e[7]+e[10]*e[11]))
-    return ViewPose(center,Vec3(e[8],e[9],e[10]).unit(),Vec3(e[4],e[5],e[6]).unit())
+    val forward=Vec3(e[8],e[9],e[10]).unitOrNull();val down=Vec3(e[4],e[5],e[6]).unitOrNull()
+    require(forward!=null && down!=null) { "Degenerate camera extrinsic: zero rotation row." }
+    return ViewPose(center,forward,down)
 }
 
 /** Point closest to every optical axis, in the least-squares sense. Parallel axes fall back to the mean center. */
@@ -43,10 +45,12 @@ private fun subjectPoint(poses:List<ViewPose>):Vec3 {
 fun viewAzimuths(poses:List<ViewPose>,first:Int=0):List<Double> {
     require(poses.size>=2 && first in poses.indices) { "Need at least two poses." }
     val subject=subjectPoint(poses)
-    val up=poses.fold(Vec3(0f,0f,0f)) { acc,p->acc+p.down }.unit()*-1f
+    val up=poses.fold(Vec3(0f,0f,0f)) { acc,p->acc+p.down }.unitOrNull()?.times(-1f)
+    require(up!=null) { "Camera up directions cancel out; no rotation axis." }
     fun flat(v:Vec3)=v-up*v.dot(up)
     val reference=flat(poses[first].center-subject)
-    val e1=if(reference.dot(reference)<1e-12f) up.cross(Vec3(1f,0f,0f)).unit() else reference.unit()
+    // A reference camera on the up axis has no in-plane direction; pick any axis not parallel to up instead.
+    val e1=reference.takeIf { it.dot(it)>=1e-12f }?.unitOrNull() ?: (up.cross(Vec3(1f,0f,0f)).unitOrNull() ?: up.cross(Vec3(0f,0f,1f)).unit())
     val e2=up.cross(e1)
     val tau=2*PI
     return poses.map { p->

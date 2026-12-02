@@ -128,7 +128,7 @@ class NormalMapTest {
         val atlas=assertNotNull(bakeTextureAtlas(mesh,PhotoTexture(frame(ripple),listOf(ripple))))
         val model=GeneratedModel(mesh,null,atlas,writeGlb(mesh,null,atlas))
         val data=packet(model)
-        val back=readModelPacket(ByteArrayInputStream(data),data.size.toLong())
+        val back=readModelPacket(ByteArrayInputStream(data),data.size.toLong(),external=false)
         assertContentEquals(atlas.normalPng,assertNotNull(back.atlas).normalPng)
         assertContentEquals(model.glb,writeGlb(back.mesh,back.rig,back.atlas))
         val failure=assertFails { readModelPacket(ByteArrayInputStream(data),data.size.toLong(),external=true) }
