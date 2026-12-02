@@ -237,4 +237,4 @@ Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.
 - [x] 7. Remaining `enabled=` controls converted: `TouchAct` offers with gates and busy no-ops, absent where nothing exists to act on; `ConveyChip`/`ConveySwitch` replace Material chips and switches via a patched `convey` (`c91ef3e`); explanatory text removed (surface hint, mesh-detail paragraph, gesture instructions); source guard `noControlIsEverDisabled`
 - [x] 8. Sheet motion declared through the convey grammar (`reveal`) instead of raw springs; tested. Fling inertia is physics (`decayedVelocity`), not a meaning, and stays as is
 - [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)
-- [ ] 10. Offer the chip/switch colour patch on `convey` `main` (Kotlin 2.4 base) as a PR; repin this app to a release tag when one carries it
+- [ ] 10. Chip/switch colour patch offered on `convey` `main` as HereLiesAz/convey#38 (draft; not compilable here, AGP 9.5.3 unresolved, so its CI is the check). Repin this app to a release tag when one carries it
