@@ -2,6 +2,12 @@ package com.hereliesaz.extrusionextraction.shared
 
 import kotlin.math.abs
 
+/** Largest coordinate magnitude an external packet may carry. Models are normalised to a height of one, so this is far
+ * beyond any real vertex; it exists so that products of coordinates (face cross products, normals) stay finite in
+ * float: an unbounded finite coordinate such as 3e38 squares to infinity.
+ */
+internal const val MAX_EXTERNAL_COORDINATE = 1_000_000f
+
 /** Binary packet reader shared by the bounded JVM stream and browser byte-array adapters. */
 internal interface ModelPacketReader {
     val remaining:Long
@@ -55,7 +61,7 @@ internal class ArrayPacketReader(private val data:ByteArray,private var offset:I
 }
 
 /** Decode the existing model payload. External packets have explicit allocation and content
- * bounds, including atlas dimensions, parent-first joints and exact GLB/preview consistency.
+ * bounds, including coordinate magnitude, atlas dimensions, parent-first joints and exact GLB/preview consistency.
  * Trusted same-version local IPC retains its existing size range.
  */
 internal fun readModelPacketPayload(input:ModelPacketReader,external:Boolean,verifyGlb:(GeneratedModel)->Unit):GeneratedModel {
@@ -94,9 +100,12 @@ internal fun readModelPacketPayload(input:ModelPacketReader,external:Boolean,ver
     val relief=if(!external && atlas!=null && input.remaining>0L) bytes() else null
     require(input.remaining==0L) { "Trailing model packet data." }
     if(external) {
+        require(mesh.vertices.all { abs(it.x)<=MAX_EXTERNAL_COORDINATE && abs(it.y)<=MAX_EXTERNAL_COORDINATE &&
+            abs(it.z)<=MAX_EXTERNAL_COORDINATE }) { "Vertex coordinate out of range." }
         require(mesh.colors.all { it.x in 0f..1f && it.y in 0f..1f && it.z in 0f..1f }) { "Invalid vertex colors." }
         rig?.let {
-            require(it.joints.isNotEmpty() && it.joints.map{j->j.name}.distinct().size==it.joints.size)
+            require(it.joints.isNotEmpty()) { "Rig has no joints." }
+            require(it.joints.map{j->j.name}.distinct().size==it.joints.size) { "Duplicate joint names." }
             for((i,joint) in it.joints.withIndex()) {
                 require(joint.name.matches(Regex("[A-Za-z0-9_]{1,128}")) && joint.position.finite() &&
                     (if(i==0)joint.parent==-1 else joint.parent in 0 until i)) { "Invalid joint hierarchy." }
