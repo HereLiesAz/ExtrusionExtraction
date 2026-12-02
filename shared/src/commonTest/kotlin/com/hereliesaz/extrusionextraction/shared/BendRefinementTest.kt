@@ -15,21 +15,28 @@ class BendRefinementTest {
         assertSame(mesh,r.mesh);assertSame(rigid,r.rig)
         assertEquals(0,r.adjustedVertices);assertEquals(0,r.splitEdges)
     }
-    @Test fun boundedTransfersCannotIncreaseSampledEdgeStrain() {
+    @Test fun aSymmetricBlendHasNoImprovingTransferAndIsLeftUntouched() {
+        // Every vertex at weight 1/2 is already a fixed point: no bounded transfer lowers the sampled strain, so nothing is
+        // adjusted. (An earlier version of the strain test below used this rig and so compared an unchanged result with itself.)
         val original=rig(listOf(.5f,.5f,.5f,.5f))
         val result=refineBends(mesh,original,maxTriangles=4)
+        assertNull(result.skipReason)
+        assertEquals(0,result.adjustedVertices);assertEquals(0,result.splitEdges)
+        assertContentEquals(original.weights,result.rig.weights)
+    }
+    @Test fun boundedTransfersReduceSampledEdgeStrainWithinTheBound() {
+        val original=rig(listOf(.1f,.1f,.1f,.25f))
+        val result=refineBends(mesh,original,maxTriangles=4)
+        assertEquals(1,result.adjustedVertices)   // a real change, so the comparisons below are not of a rig with itself
         assertSame(mesh,result.mesh);assertSame(joints,result.rig.joints)
         assertContentEquals(original.indices,result.rig.indices)
         for(v in vertices.indices) {
             assertEquals(1f,result.rig.weights.copyOfRange(v*4,v*4+4).sum(),.000001f)
-            assertTrue(kotlin.math.abs(result.rig.weights[v*4+1]-.5f)<=.100001f)
+            assertTrue(kotlin.math.abs(result.rig.weights[v*4+1]-original.weights[v*4+1])<=.100001f)
         }
-        // A 90-degree Z rotation mixes orthogonal unit vectors at weight 1/2:
-        // the original x edge length becomes sqrt(1/2), independently known.
-        val baseline=1.0-sqrt(.5)
-        val w=result.rig.weights[5].toDouble()
-        val changed=1.0-sqrt((1-w)*(1-w)+w*w)
-        assertTrue(changed<=baseline+1e-6)
+        // Sampled strain of the rig under a 90-degree rotation of the bend joint about each signed axis: the mean squared
+        // relative change of every vertex-pair distance, computed here independently of the implementation.
+        var strictlyBetter=0
         for(axis in 0..2) for(sign in listOf(-1,1)) {
             fun score(r:Rig):Double {
                 val pos=vertices.mapIndexed{v,p->
@@ -44,8 +51,10 @@ class BendRefinementTest {
                     val e=len/rest-1.0;e*e
                 }}
             }
-            assertTrue(score(result.rig)<=score(original)+1e-6)
+            assertTrue(score(result.rig)<=score(original)+1e-6,"axis $axis sign $sign got worse")
+            if(score(result.rig)<score(original)-1e-6) strictlyBetter++
         }
+        assertTrue(strictlyBetter>0,"no sampled rotation improved")
     }
     @Test fun asymmetricBlendHasStrictAcceptedImprovement() {
         val original=rig(listOf(.1f,.1f,.1f,.25f))
