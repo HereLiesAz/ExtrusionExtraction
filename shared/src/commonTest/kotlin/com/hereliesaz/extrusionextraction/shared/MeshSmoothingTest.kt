@@ -8,23 +8,31 @@ import kotlin.math.sqrt
 import kotlin.test.*
 
 class MeshSmoothingTest {
-    /** UV sphere of radius .5 with deterministic radial noise; the poles are single vertices. */
+    /** UV sphere of radius .5 with deterministic radial noise. Each pole is one vertex (a fan of [segments] triangles), so
+     * there are no coincident vertices or zero-area faces. With [hemisphere] the mesh stops at the equator, leaving that
+     * ring of [segments] vertices as an open rim.
+     */
     private fun noisySphere(noise:Float,rings:Int=24,segments:Int=36,hemisphere:Boolean=false):Mesh {
-        val vertices=mutableListOf<Vec3>();val faces=mutableListOf<Int>()
-        val last=if(hemisphere) rings/2 else rings
-        for(r in 0..last) {
+        val vertices=mutableListOf(Vec3(0f,.5f,0f));val faces=mutableListOf<Int>()
+        val lastRing=if(hemisphere) rings/2 else rings-1
+        for(r in 1..lastRing) {
             val phi=PI*r/rings
             for(s in 0 until segments) {
                 val theta=2*PI*s/segments
-                val jitter=if(r==0 || r==rings) 0f else noise*(((r*7919+s*104729)%1000)/500f-1f)
-                val radius=.5f+jitter
+                val radius=.5f+noise*(((r*7919+s*104729)%1000)/500f-1f)
                 vertices.add(Vec3((radius*sin(phi)*cos(theta)).toFloat(),(radius*cos(phi)).toFloat(),(radius*sin(phi)*sin(theta)).toFloat()))
             }
         }
-        for(r in 0 until last) for(s in 0 until segments) {
-            val a=r*segments+s;val b=r*segments+(s+1)%segments
-            val c=(r+1)*segments+s;val d=(r+1)*segments+(s+1)%segments
-            faces.addAll(listOf(a,c,b,b,c,d))
+        for(s in 0 until segments) faces.addAll(listOf(0,1+(s+1)%segments,1+s))
+        for(r in 0 until lastRing-1) for(s in 0 until segments) {
+            val a=1+r*segments+s;val b=1+r*segments+(s+1)%segments
+            val c=1+(r+1)*segments+s;val d=1+(r+1)*segments+(s+1)%segments
+            faces.addAll(listOf(a,b,c,b,d,c))
+        }
+        if(!hemisphere) {
+            val south=vertices.size;vertices.add(Vec3(0f,-.5f,0f))
+            val base=1+(lastRing-1)*segments
+            for(s in 0 until segments) faces.addAll(listOf(south,base+s,base+(s+1)%segments))
         }
         return Mesh(vertices,vertices.map { Vec3(.5f,.5f,.5f) },faces.toIntArray())
     }
@@ -37,6 +45,38 @@ class MeshSmoothingTest {
         return abs(v)
     }
     private fun distance(a:Vec3,b:Vec3):Float { val d=a-b;return sqrt(d.dot(d)) }
+
+    private fun edgeUses(mesh:Mesh):Map<Pair<Int,Int>,Int> {
+        val uses=HashMap<Pair<Int,Int>,Int>()
+        for(i in mesh.indices.indices step 3) for(j in 0..2) {
+            val a=mesh.indices[i+j];val b=mesh.indices[i+(j+1)%3];val key=minOf(a,b) to maxOf(a,b)
+            uses[key]=(uses[key] ?: 0)+1
+        }
+        return uses
+    }
+    @Test fun theFixtureIsAClosedSphereWithSinglePoleVerticesAndNoZeroAreaFaces() {
+        val mesh=noisySphere(.02f)
+        assertEquals(mesh.vertices.size,mesh.vertices.toSet().size,"coincident vertices")
+        val uses=edgeUses(mesh)
+        assertTrue(uses.values.all { it==2 },"open or non-manifold edge")
+        assertEquals(2,mesh.vertices.size-uses.size+mesh.indices.size/3,"not a sphere (Euler characteristic)")
+        for(f in 0 until mesh.indices.size/3) {
+            val a=mesh.vertices[mesh.indices[f*3]]
+            val n=(mesh.vertices[mesh.indices[f*3+1]]-a).cross(mesh.vertices[mesh.indices[f*3+2]]-a)
+            assertNotNull(n.unitOrNull(),"zero-area face $f")
+        }
+        assertContentEquals(mesh.indices,repairMesh(mesh).indices,"repair would change the fixture")
+        // The two poles are single vertices: the fan around each has one vertex per segment.
+        assertEquals(36,mesh.indices.count { it==0 })
+    }
+    @Test fun theHemisphereFixtureIsOpenOnlyAtItsRim() {
+        val mesh=noisySphere(.02f,hemisphere=true)
+        assertEquals(mesh.vertices.size,mesh.vertices.toSet().size,"coincident vertices")
+        val open=edgeUses(mesh).filter { it.value!=2 }
+        assertEquals(36,open.size);assertTrue(open.values.all { it==1 })
+        val rim=mesh.vertices.size-36 until mesh.vertices.size
+        assertTrue(open.keys.all { it.first in rim && it.second in rim },"boundary edge away from the rim")
+    }
 
     @Test fun zeroAmountReturnsTheSameMesh() {
         val mesh=noisySphere(.02f)
@@ -63,11 +103,21 @@ class MeshSmoothingTest {
         val mesh=noisySphere(.03f)
         for(amount in listOf(1f,-1f)) {
             val out=smoothSurface(mesh,amount,maxDisplacement=.004f)
-            for(i in mesh.vertices.indices) assertTrue(distance(mesh.vertices[i],out.vertices[i])<=.004f*1.001f)
+            assertNotSame(mesh,out,"the result was rejected, so no vertex moved at all (amount $amount)")
+            var farthest=0f;var moved=0
+            for(i in mesh.vertices.indices) {
+                val d=distance(mesh.vertices[i],out.vertices[i])
+                assertTrue(d<=.004f*1.001f)
+                farthest=maxOf(farthest,d);if(d>0f) moved++
+            }
+            // The noise (.03) is far above the cap (.004), so the cap must be what limits the motion.
+            assertTrue(farthest>=.004f*.99f,"no vertex reached the cap: $farthest (amount $amount)")
+            assertTrue(moved>mesh.vertices.size/2,"only $moved of ${mesh.vertices.size} vertices moved (amount $amount)")
         }
     }
     @Test fun topologyColorsAndVertexOrderAreUntouched() {
         val mesh=noisySphere(.02f);val out=smoothSurface(mesh,1f)
+        assertNotEquals(mesh.vertices,out.vertices,"the mesh was returned unsmoothed")
         assertContentEquals(mesh.indices,out.indices)
         assertSame(mesh.colors,out.colors)
         assertEquals(mesh.vertices.size,out.vertices.size)
@@ -91,7 +141,9 @@ class MeshSmoothingTest {
     }
     @Test fun resultIsDeterministic() {
         val mesh=noisySphere(.02f)
-        assertEquals(smoothSurface(mesh,.7f).vertices,smoothSurface(mesh,.7f).vertices)
+        val first=smoothSurface(mesh,.7f)
+        assertNotEquals(mesh.vertices,first.vertices,"the mesh was returned unsmoothed")
+        assertEquals(first.vertices,smoothSurface(mesh,.7f).vertices)
     }
     @Test fun amountOutsideRangeIsRejected() {
         assertFailsWith<IllegalArgumentException> { smoothSurface(noisySphere(.01f),1.5f) }
