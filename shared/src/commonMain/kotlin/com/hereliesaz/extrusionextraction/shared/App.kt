@@ -43,6 +43,7 @@ private val WIDE=840.dp
  * - [reducedMotion] replaces the sweep with a fade.
  * - [onWorking] tells the platform when a long job starts and stops, so it can keep the process alive.
  * - [metered] says whether the network is metered; the quiet background download is skipped if so.
+ * - [controls] hands the platform the app's own acts (add, export, the Hero, accept dropped files) for menus, shortcuts and drag-and-drop.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -63,7 +64,8 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
         reshape:suspend (GeneratedModel,Float)->GeneratedModel,
         colabApi:Boolean=false, store:WorkspaceStore?=null,
         deviceFrame:((IntArray,Int,Int)->ImageBitmap)?=null, reducedMotion:Boolean=false,
-        onWorking:(Boolean)->Unit={}, metered:()->Boolean={false}) {
+        onWorking:(Boolean)->Unit={}, metered:()->Boolean={false},
+        controls:(AppControls?)->Unit={}) {
     val scope=rememberCoroutineScope()
     val ws=remember {
         Workspace(scope,Platform(modelInstalled,selectModel,download,segmentationInstalled,downloadForeground,selectForeground,
@@ -72,6 +74,12 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     }
     DisposableEffect(ws) { onDispose { ws.close() } }
     val clipboard=LocalClipboardManager.current
+
+    DisposableEffect(ws,desktop) {
+        controls(AppControls(add=ws::add,export={ if(ws.model!=null) ws.export() },primary={ ws.primary(desktop) },
+            accept=ws::accept,acceptResult=ws::acceptColab,hasModel={ ws.model!=null }))
+        onDispose { controls(null) }
+    }
 
     // A killed process comes back to the same workspace, and every quiet moment after a change saves it.
     LaunchedEffect(ws,store) { store?.load()?.let(ws::restore) }
@@ -118,7 +126,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     val modelGate=remember { ConveyGate("model") { ws.model!=null } }
     val mod=if(desktop) Key.CtrlLeft else Key.MetaLeft
 
-    EeTheme { Surface(Modifier.fillMaxSize(),color=EeColor.Black) {
+    EeTheme { CompositionLocalProvider(LocalReducedMotion provides reducedMotion) { Surface(Modifier.fillMaxSize(),color=EeColor.Black) {
         BoxWithConstraints(Modifier.fillMaxSize().background(EeColor.Black)
             .onPreviewKeyEvent { e ->
                 if(e.type!=KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -139,7 +147,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
             }
             if(!wide && ws.menuOpen) MenuPanel(ws,desktop,colabApi,{ ws.menuOpen=false },Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing))
         }
-    } }
+    } } }
 }
 
 @Composable
@@ -202,8 +210,9 @@ private fun Stage(ws:Workspace,photosGate:ConveyGate,modelGate:ConveyGate,bitmap
                 val rigs=RigMode.entries.filter { it in ws.variants || (ws.session!=null && (it!=RigMode.LEARNED || ws.nativeReady)) }
                 if(rigs.size>1) Segments(rigs,ws.activeVariant,ws::applyRig,{
                     when(it) { RigMode.NONE->Copy.UNRIGGED;RigMode.TEMPLATE->Copy.HUMANOID;RigMode.LEARNED->Copy.SKINTOKENS }
-                },Copy.RIG,Modifier.weight(1f),busy=ws.activity==Activity.RIGGING,onBusyPress=ws::cancel)
+                },Copy.RIG,Modifier.widthIn(max=RIG_MAX_WIDTH).weight(1f,fill=false),busy=ws.activity==Activity.RIGGING,onBusyPress=ws::cancel)
                 else Spacer(Modifier.weight(1f))
+                if(rigs.size>1) Spacer(Modifier.weight(1f))
                 if(ws.stale) QuietAct("Save the model on screen",Copy.EXPORT,ws::export,gate=modelGate,busy=ws.busy)
                 else if(ws.source==ModelSource.LOCAL) QuietAct("Generate the model again",Copy.REDO,ws::again,busy=ws.busy)
             }
@@ -234,6 +243,11 @@ private fun Stage(ws:Workspace,photosGate:ConveyGate,modelGate:ConveyGate,bitmap
 }
 
 private val HERO_EMPTY_WIDTH=200.dp
+private val RIG_MAX_WIDTH=360.dp
+
+/** The app's own acts, handed to the platform shell for menus, keyboard shortcuts and drag-and-drop. */
+class AppControls(val add:()->Unit,val export:()->Unit,val primary:()->Unit,val accept:(List<ViewImage>)->Unit,
+                  val acceptResult:(Map<RigMode,GeneratedModel>)->Unit,val hasModel:()->Boolean)
 
 /** The one headline act, whose word and work follow the state of the work. */
 @Composable
@@ -246,23 +260,18 @@ private fun Hero(ws:Workspace,photosGate:ConveyGate,modelGate:ConveyGate,desktop
     val prefetch=ws.prefetching
     val download=prefetch?.let { "Depth model ${(it*100).toInt()}%" } ?: Copy.download(ws.pendingMegabytes)
     val common=Modifier.width(width).conveyGateLocation(modelGate)
+    val invoke={ ws.primary(desktop) }
     when(kind) {
-        HeroKind.BEGIN -> HeroAct("Add reference photographs",Copy.BEGIN,ConveyOfferPhase.Invite,ws::add,common)
-        HeroKind.ADD_MORE -> HeroAct("Add reference photographs",Copy.photosShort(ws.images.size) ?: Copy.BEGIN,ConveyOfferPhase.Invite,ws::add,common)
-        HeroKind.GENERATE -> HeroAct("Generate a 3D model from the reference photographs",Copy.GENERATE,ConveyOfferPhase.Invite,ws::generate,common,
+        HeroKind.BEGIN -> HeroAct("Add reference photographs",Copy.BEGIN,ConveyOfferPhase.Invite,invoke,common)
+        HeroKind.ADD_MORE -> HeroAct("Add reference photographs",Copy.photosShort(ws.images.size) ?: Copy.BEGIN,ConveyOfferPhase.Invite,invoke,common)
+        HeroKind.GENERATE -> HeroAct("Generate a 3D model from the reference photographs",Copy.GENERATE,ConveyOfferPhase.Invite,invoke,common,
             gate=photosGate,detail=download)
         HeroKind.WORKING -> HeroAct("Stop generating",stageLabel(ws.stage).uppercase()+"  "+formatElapsed(elapsed),ConveyOfferPhase.Progress,{},common,
             onInterrupt=ws::cancel,progress=ws.transfer?.fraction,detail=ws.transfer?.let { "Downloading" })
         HeroKind.EXPORT -> HeroAct("Save the model as a GLB file",if(ws.activity==Activity.EXPORTING) "Saving" else Copy.EXPORT,
-            if(ws.activity==Activity.EXPORTING) ConveyOfferPhase.Progress else ConveyOfferPhase.Invite,ws::export,common,gate=modelGate)
-        HeroKind.AGAIN -> HeroAct("Generate again",Copy.AGAIN,ConveyOfferPhase.Failure,ws::again,common,gate=photosGate)
+            if(ws.activity==Activity.EXPORTING) ConveyOfferPhase.Progress else ConveyOfferPhase.Invite,invoke,common,gate=modelGate)
+        HeroKind.AGAIN -> HeroAct("Generate again",Copy.AGAIN,ConveyOfferPhase.Failure,invoke,common,gate=photosGate)
         HeroKind.COLAB -> HeroAct("Send the photographs through Colab",ws.colabStep.caps,
-            if(busy) ConveyOfferPhase.Progress else ConveyOfferPhase.Invite,{
-                when(ws.colabStep) {
-                    ColabStep.EXPORT -> ws.exportJob()
-                    ColabStep.OPEN -> ws.openNotebook(if(desktop) ColabBrowserRequest.BROWSER else ColabBrowserRequest.PANEL)
-                    ColabStep.IMPORT -> ws.importResult()
-                }
-            },common,gate=photosGate)
+            if(busy) ConveyOfferPhase.Progress else ConveyOfferPhase.Invite,invoke,common,gate=photosGate)
     }
 }

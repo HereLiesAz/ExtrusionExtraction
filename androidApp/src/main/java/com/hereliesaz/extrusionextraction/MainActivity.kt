@@ -31,6 +31,7 @@ class MainActivity:ComponentActivity() {
         enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(Color.TRANSPARENT),navigationBarStyle=SystemBarStyle.dark(Color.TRANSPARENT))
         val model=File(filesDir,"models/da3.onnx")
         val foreground=segmentationFile(model)
+        val store=FileWorkspaceStore(File(filesDir,"workspace.eew"))
         setContent {
             val scope=rememberCoroutineScope()
             val authorizeColab=rememberColabAuthorization(this@MainActivity)
@@ -116,7 +117,8 @@ class MainActivity:ComponentActivity() {
             }
             val saver=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")) { completeExport(it) }
             val jobSaver=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { completeExport(it) }
-            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // The app draws edge to edge and applies the system-bar insets to its own chrome, not to the stage beneath it.
+            run {
                 App({ model.isFile },
                     { report,done->modelReport=report;modelDone=done;modelPicker.launch(arrayOf("*/*")) },
                     { report->withContext(Dispatchers.IO) { downloadModel(model,transfer=report) } },
@@ -140,7 +142,12 @@ class MainActivity:ComponentActivity() {
                         } } finally { decoded.recycle() }
                     },false,
                     { images,resolution,automaticMask,progress->generateLocal(model,images,resolution,automaticMask,progress) },
-                    { shape,amount->reshapeModel(shape,amount) })
+                    { shape,amount->reshapeModel(shape,amount) },
+                    store=store,
+                    deviceFrame={ argb,w,h->Bitmap.createBitmap(argb,w,h,Bitmap.Config.ARGB_8888).asImageBitmap() },
+                    reducedMotion=android.provider.Settings.Global.getFloat(contentResolver,android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)==0f,
+                    onWorking={ working->GenerationService.keepAlive(this@MainActivity,working) },
+                    metered={ getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered })
             }
         }
     }

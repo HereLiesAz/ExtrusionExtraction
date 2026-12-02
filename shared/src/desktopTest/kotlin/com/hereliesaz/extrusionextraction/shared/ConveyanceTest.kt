@@ -72,7 +72,7 @@ class ConveyanceTest {
         onNode(hero("Begin")).performClick(); waitForIdle()
         val node=onAllNodes(frame(0))[0].fetchSemanticsNode()
         runOnUiThread { custom(node,"Remove").action() }; waitForIdle()
-        onAllNodes(frame(0)).assertCountEquals(3)
+        onAllNodes(hasContentDescription("Reference ",substring=true)).assertCountEquals(3)
         val residue=onNode(hasContentDescription("Restore front"))
         residue.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         residue.performClick(); waitForIdle()
@@ -116,7 +116,7 @@ class ConveyanceTest {
     /** Nothing is ever disabled: a control either answers, escorts, or is not drawn. */
     @Test fun noControlIsEverDisabled() {
         val offenders=uiFiles.flatMap { f -> f.readLines().withIndex()
-            .filter { Regex("""\benabled\s*=\s*(?!true\b)""").containsMatchIn(it.value) }
+            .filter { Regex("""\benabled\s*=\s*(?!true\b)""").containsMatchIn(it.value) && "BackHandler(" !in it.value }
             .map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
         assertEquals(emptyList(),offenders)
     }
@@ -151,7 +151,7 @@ class ConveyanceTest {
 
     /** The headline acts are convey offers; exactly one Hero is declared (a second makes convey throw on desktop). */
     @Test fun headlineActsAreConveyOffersWithOneHero() {
-        val all=uiFiles.joinToString("\n") { it.readText() }
+        val all=uiFiles.flatMap { it.readLines() }.filter { !it.trimStart().startsWith("*") && !it.trimStart().startsWith("//") }.joinToString("\n")
         assertEquals(1,Regex("""ConveyWeight\.Hero""").findAll(all).count(),"exactly one Hero")
         assertTrue("ConveyMigration(" in File(root,"App.kt").readText(),"the Hero migrates from empty to corner")
         assertTrue("EeTheme" in File(root,"App.kt").readText(),"the surface must be inside the app theme, which installs ConveySystem")

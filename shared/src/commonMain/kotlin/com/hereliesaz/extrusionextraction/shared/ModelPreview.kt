@@ -15,6 +15,7 @@ internal object PreviewInk {
     const val CLAY=0xffc8c8c8.toInt()
 }
 
+/** Fraction of the stage's shorter side the model's bounding sphere fills. */
 private const val FIT=.62f
 
 /** View-space light directions (x right, y up, z toward the viewer): a key from upper left, a weak fill from lower right,
@@ -43,23 +44,24 @@ private fun gamma(v:Float)=encode[(v.coerceIn(0f,1f)*4096f).toInt()]
  */
 internal fun renderLitPreview(model:GeneratedModel,texturePixels:IntArray?,normalPixels:IntArray?,yaw:Float,pitch:Float,
                               textured:Boolean,wire:Boolean,skeleton:Boolean,view:ViewTransform=ViewTransform(),
-                              size:Int=IMAGE_SIZE,supersample:Int=1,checkpoint:()->Unit={}):PreviewFrame {
-    require(size>0 && supersample in 1..4)
+                              width:Int=IMAGE_SIZE,height:Int=width,supersample:Int=1,checkpoint:()->Unit={}):PreviewFrame {
+    require(width>0 && height>0 && supersample in 1..4)
     val mesh=model.mesh
-    val n=size*supersample
-    val pixels=IntArray(n*n)
-    val depth=FloatArray(n*n){Float.NEGATIVE_INFINITY}
+    val nw=width*supersample;val nh=height*supersample
+    val n=minOf(nw,nh)                   // the model is framed against the shorter side, so it never leaves a narrow stage
+    val pixels=IntArray(nw*nh)
+    val depth=FloatArray(nw*nh){Float.NEGATIVE_INFINITY}
     val center=Vec3((mesh.vertices.minOf{it.x}+mesh.vertices.maxOf{it.x})/2,
         (mesh.vertices.minOf{it.y}+mesh.vertices.maxOf{it.y})/2,
         (mesh.vertices.minOf{it.z}+mesh.vertices.maxOf{it.z})/2)
     val extent=mesh.vertices.maxOf{val p=it-center;sqrt(p.dot(p))}.coerceAtLeast(.001f)
-    val scale=n*FIT/extent*view.zoom
+    val scale=n*FIT*.5f/extent*view.zoom
     val cy=cos(yaw);val sy=sin(yaw);val cp=cos(pitch);val sp=sin(pitch)
     fun rotate(p:Vec3):Vec3 {
         val x=p.x*cy+p.z*sy;val z=-p.x*sy+p.z*cy
         return Vec3(x,p.y*cp-z*sp,p.y*sp+z*cp)
     }
-    fun project(v:Vec3):Vec3 { val r=rotate(v-center);return Vec3(n*(.5f+view.panX)+r.x*scale,n*(.5f+view.panY)-r.y*scale,r.z) }
+    fun project(v:Vec3):Vec3 { val r=rotate(v-center);return Vec3(nw*.5f+n*view.panX+r.x*scale,nh*.5f+n*view.panY-r.y*scale,r.z) }
     val projected=mesh.vertices.map(::project)
     val atlas=model.atlas
     val sample=texturePixels?.takeIf { atlas!=null && it.size==atlas.size*atlas.size }
@@ -73,17 +75,17 @@ internal fun renderLitPreview(model:GeneratedModel,texturePixels:IntArray?,norma
     val floorX=projected.map { it.x }.let { (it.min()+it.max())/2 }
     val half=(projected.maxOf { it.x }-projected.minOf { it.x })/2
     val rx=(half*1.25f).coerceAtLeast(n*.06f);val ry=rx*.14f;val fy=floorY+ry*.35f
-    val diagonal=n*.7071f
+    val diagonal=sqrt((nw*nw+nh*nh).toFloat())/2f
     val stage=PreviewInk.STAGE and 0xff
-    for(y in 0 until n) for(x in 0 until n) {
-        val r=sqrt((x-n/2f).pow(2)+(y-n/2f).pow(2))/diagonal
+    for(y in 0 until nh) for(x in 0 until nw) {
+        val r=sqrt((x-nw/2f).pow(2)+(y-nh/2f).pow(2))/diagonal
         val t=((r-.55f)/.45f).coerceIn(0f,1f);val vignette=1f-.55f*t*t*(3f-2f*t)
         val ex=(x-floorX)/rx;val ey=(y-fy)/ry
         val d2=ex*ex+ey*ey
         val pool=if(d2<1f) (1f-d2).pow(2)*16f else 0f
         val core=if(d2<.36f) (1f-d2/.36f)*(stage+pool) else 0f
         val v=((stage*vignette+pool-core).coerceIn(0f,255f)).roundToInt()
-        pixels[y*n+x]=0xff000000.toInt() or (v shl 16) or (v shl 8) or v
+        pixels[y*nw+x]=0xff000000.toInt() or (v shl 16) or (v shl 8) or v
     }
 
     fun edge(a:Vec3,b:Vec3,x:Float,y:Float)=(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
@@ -100,10 +102,10 @@ internal fun renderLitPreview(model:GeneratedModel,texturePixels:IntArray?,norma
         val a=projected[ia];val b=projected[ib];val c=projected[ic]
         val area=edge(a,b,c.x,c.y)
         if(abs(area)<.0001f) continue
-        val minX=floor(minOf(a.x,b.x,c.x)).toInt().coerceIn(0,n-1)
-        val maxX=ceil(maxOf(a.x,b.x,c.x)).toInt().coerceIn(0,n-1)
-        val minY=floor(minOf(a.y,b.y,c.y)).toInt().coerceIn(0,n-1)
-        val maxY=ceil(maxOf(a.y,b.y,c.y)).toInt().coerceIn(0,n-1)
+        val minX=floor(minOf(a.x,b.x,c.x)).toInt().coerceIn(0,nw-1)
+        val maxX=ceil(maxOf(a.x,b.x,c.x)).toInt().coerceIn(0,nw-1)
+        val minY=floor(minOf(a.y,b.y,c.y)).toInt().coerceIn(0,nh-1)
+        val maxY=ceil(maxOf(a.y,b.y,c.y)).toInt().coerceIn(0,nh-1)
         val ab=length(a,b);val bc=length(b,c);val ca=length(c,a)
         val colorA=mesh.colors[ia];val colorB=mesh.colors[ib];val colorC=mesh.colors[ic]
         val na=normals[ia];val nb=normals[ib];val nc=normals[ic]
@@ -113,7 +115,7 @@ internal fun renderLitPreview(model:GeneratedModel,texturePixels:IntArray?,norma
             val ea=edge(b,c,px,py);val eb=edge(c,a,px,py);val ec=edge(a,b,px,py)
             val u=ea/area;val v=eb/area;val w=ec/area
             if(u<0f || v<0f || w<0f) continue
-            val d=a.z*u+b.z*v+c.z*w;val index=y*n+x
+            val d=a.z*u+b.z*v+c.z*w;val index=y*nw+x
             if(d<depth[index]) continue
             depth[index]=d
             val onEdge=minOf(abs(ea)/bc,abs(eb)/ca,abs(ec)/ab)<.9f*supersample
@@ -161,8 +163,8 @@ internal fun renderLitPreview(model:GeneratedModel,texturePixels:IntArray?,norma
         val joints=rig.joints.map { project(it.position) }
         val radius=supersample
         fun point(x:Int,y:Int,r:Int) {
-            for(dy in -r..r) for(dx in -r..r) if(dx*dx+dy*dy<=r*r && x+dx in 0 until n && y+dy in 0 until n)
-                pixels[(y+dy)*n+x+dx]=PreviewInk.RIG
+            for(dy in -r..r) for(dx in -r..r) if(dx*dx+dy*dy<=r*r && x+dx in 0 until nw && y+dy in 0 until nh)
+                pixels[(y+dy)*nw+x+dx]=PreviewInk.RIG
         }
         for((i,joint) in rig.joints.withIndex()) {
             val a=joints[i]
@@ -173,23 +175,23 @@ internal fun renderLitPreview(model:GeneratedModel,texturePixels:IntArray?,norma
             point(a.x.roundToInt(),a.y.roundToInt(),3*radius)
         }
     }
-    if(supersample==1) return PreviewFrame(size,size,pixels)
-    val out=IntArray(size*size)
+    if(supersample==1) return PreviewFrame(width,height,pixels)
+    val out=IntArray(width*height)
     val ss=supersample;val area=ss*ss
-    for(y in 0 until size) for(x in 0 until size) {
+    for(y in 0 until height) for(x in 0 until width) {
         var r=0;var g=0;var b=0
         for(dy in 0 until ss) for(dx in 0 until ss) {
-            val p=pixels[(y*ss+dy)*n+x*ss+dx];r+=(p shr 16) and 255;g+=(p shr 8) and 255;b+=p and 255
+            val p=pixels[(y*ss+dy)*nw+x*ss+dx];r+=(p shr 16) and 255;g+=(p shr 8) and 255;b+=p and 255
         }
-        out[y*size+x]=0xff000000.toInt() or ((r/area) shl 16) or ((g/area) shl 8) or (b/area)
+        out[y*width+x]=0xff000000.toInt() or ((r/area) shl 16) or ((g/area) shl 8) or (b/area)
     }
-    return PreviewFrame(size,size,out)
+    return PreviewFrame(width,height,out)
 }
 
 /** The inference-grid sized, unsupersampled frame as a [ViewImage], for callers that only have the grid bitmap path. */
 internal fun renderModelPreview(model:GeneratedModel,texturePixels:IntArray?,yaw:Float,pitch:Float,
                                 textured:Boolean,wire:Boolean,skeleton:Boolean,view:ViewTransform=ViewTransform(),
                                 checkpoint:()->Unit={},normalPixels:IntArray?=null):ViewImage {
-    val frame=renderLitPreview(model,texturePixels,normalPixels,yaw,pitch,textured,wire,skeleton,view,IMAGE_SIZE,1,checkpoint)
+    val frame=renderLitPreview(model,texturePixels,normalPixels,yaw,pitch,textured,wire,skeleton,view,IMAGE_SIZE,IMAGE_SIZE,1,checkpoint)
     return ViewImage("Model preview",frame.argb)
 }

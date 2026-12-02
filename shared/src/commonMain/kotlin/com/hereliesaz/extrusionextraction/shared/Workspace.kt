@@ -298,6 +298,21 @@ internal class Workspace(private val scope:CoroutineScope,private val p:Platform
 
     fun toggleMenu() { menuOpen=!menuOpen }
 
+    /** The Hero's act for the state it is in. Keys, the menu bar and the Hero itself all come through here, so they cannot disagree. */
+    fun primary(desktop:Boolean) {
+        when(hero) {
+            HeroKind.BEGIN,HeroKind.ADD_MORE -> add()
+            HeroKind.GENERATE,HeroKind.AGAIN -> generate()
+            HeroKind.WORKING -> Unit
+            HeroKind.EXPORT -> export()
+            HeroKind.COLAB -> when(colabStep) {
+                ColabStep.EXPORT -> exportJob()
+                ColabStep.OPEN -> openNotebook(if(desktop) ColabBrowserRequest.BROWSER else ColabBrowserRequest.PANEL)
+                ColabStep.IMPORT -> importResult()
+            }
+        }
+    }
+
     /** Redo and Again run the same act as Generate; the Hero only changes its word. */
     fun again() = generate()
 

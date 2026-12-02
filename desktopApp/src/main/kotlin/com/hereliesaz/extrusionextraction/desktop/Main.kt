@@ -117,6 +117,7 @@ fun main(args:Array<String>) {
     val placementFile=windowPlacementFile()
     val saved=loadWindowPlacement(placementFile,currentScreens())
     val hooks=DesktopHooks()
+    val store=FileWorkspaceStore(File(appConfigDirectory(),"workspace.eew"))
     application {
     val windowState=rememberWindowState(
         placement=if(saved.maximized) ComposePlacement.Maximized else ComposePlacement.Floating,
@@ -173,6 +174,20 @@ fun main(args:Array<String>) {
             val destination=chooseSave(title,extension,defaultName) ?: throw IllegalStateException("Export cancelled.")
             withContext(Dispatchers.IO) { writeAtomically(destination,bytes) }
         }
+        /** Decode every file independently: one bad file (an iPhone HEIC, a corrupt download) must not discard the rest.
+         * Skipped files are reported through [notice] while the good ones are kept. */
+        suspend fun loadImages(files:List<File>):Result<List<ViewImage>> {
+            val outcome=withContext(Dispatchers.IO) { attempt {
+                require(files.size<=MAX_REFERENCES) { "Select at most $MAX_REFERENCES views." }
+                decodeBatch(files,{ it.name }) { file->
+                    try { decodeReference(file) } catch(e:ReferenceDecodeException) { throw IllegalArgumentException(e.reason) }
+                }
+            } }
+            outcome.getOrNull()?.takeIf { it.rejected.isNotEmpty() && it.accepted.isNotEmpty() }?.let {
+                notice=describeRejections(files.size,it.rejected)
+            }
+            return outcome.mapCatching { it.toResult(files.size).getOrThrow() }
+        }
         Box(Modifier.fillMaxSize().dragAndDropTarget(
             shouldStartDragAndDrop={ hooks.dropped!=null },
             target=object:DragAndDropTarget {
@@ -217,21 +232,7 @@ fun main(args:Array<String>) {
                 }
             },
             { done->
-                scope.launch {
-                    val files=chooseFiles("Select overlapping views",true)
-                    // Decode every file independently: one bad file (an iPhone HEIC, a corrupt download) must not
-                    // discard the rest. The App's callback is all-or-nothing, so skipped files are reported here.
-                    val outcome=withContext(Dispatchers.IO) { attempt {
-                        require(files.size<=MAX_REFERENCES) { "Select at most $MAX_REFERENCES views." }
-                        decodeBatch(files.toList(),{ it.name }) { file->
-                            try { decodeReference(file) } catch(e:ReferenceDecodeException) { throw IllegalArgumentException(e.reason) }
-                        }
-                    } }
-                    outcome.getOrNull()?.takeIf { it.rejected.isNotEmpty() && it.accepted.isNotEmpty() }?.let {
-                        notice=describeRejections(files.size,it.rejected)
-                    }
-                    done(outcome.mapCatching { it.toResult(files.size).getOrThrow() })
-                }
+                scope.launch { done(loadImages(chooseFiles("Select overlapping views",true).toList())) }
             },
             { bytes,done-> scope.launch { done(export("Export GLB",".glb","model.glb",bytes)) } },
             { bytes,done-> scope.launch { done(export("Export Colab job",".eejob","reconstruction.eejob",bytes)) } },
@@ -270,7 +271,19 @@ fun main(args:Array<String>) {
                 decoded.getRGB(0,0,decoded.width,decoded.height,null,0,decoded.width)
             },true,
             { images,resolution,automaticMask,progress->reconstructInWorker(model,images,resolution,automaticMask,progress) },
-            { shape,amount->reshapeModel(shape,amount) })
+            { shape,amount->reshapeModel(shape,amount) },
+            store=store,
+            controls={ controls ->
+                hooks.addReferences=controls?.add
+                hooks.exportGlb=controls?.export
+                hooks.dropped=controls?.let { app -> { dropped -> scope.launch {
+                    if(dropped.images.isNotEmpty()) loadImages(dropped.images).onSuccess(app.accept).onFailure { notice=it.message }
+                    dropped.results.firstOrNull()?.let { file -> runCatching {
+                        require(file.length() in 1..MAX_COLAB_RESULT_BYTES) { "Result exceeds import budget." }
+                        withContext(Dispatchers.IO) { file.inputStream().buffered().use(::readColabResult) }
+                    }.onSuccess(app.acceptResult).onFailure { notice=it.message } }
+                } } }
+            })
         notice?.let { SkippedFilesNotice(it) { notice=null } }
         }
     }

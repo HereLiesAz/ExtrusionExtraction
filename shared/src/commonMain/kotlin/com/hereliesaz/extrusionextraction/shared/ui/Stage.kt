@@ -149,20 +149,27 @@ internal fun SurfacePreview(model:GeneratedModel,colour:Boolean,wire:Boolean,ske
     }
     LaunchedEffect(model,decoded,pixels,relief,yaw,pitch,view,colour,wire,skeleton,size) {
         if(!decoded) return@LaunchedEffect
-        suspend fun draw(side:Int,supersample:Int) {
+        suspend fun draw(w:Int,h:Int,supersample:Int) {
             val image=withContext(Dispatchers.Default) {
                 val context=currentCoroutineContext()
-                renderLitPreview(model,pixels,relief,yaw,pitch,colour,wire,skeleton,view,side,supersample) { context.ensureActive() }
+                renderLitPreview(model,pixels,relief,yaw,pitch,colour,wire,skeleton,view,w,h,supersample) { context.ensureActive() }
             }
             frame=if(image.width==IMAGE_SIZE && image.height==IMAGE_SIZE) bitmap(ViewImage("Model preview",image.argb))
                   else deviceFrame?.invoke(image.argb,image.width,image.height) ?: bitmap(ViewImage("Model preview",image.argb))
             failed=null
         }
         try {
-            draw(IMAGE_SIZE,1)
+            // With a device-frame converter the render takes the stage's own shape; without one it stays on the square grid.
+            val fit=if(deviceFrame!=null && size.width>0 && size.height>0) size else IntSize(1,1)
+            fun scaled(longSide:Int):IntSize {
+                val k=longSide.toFloat()/maxOf(fit.width,fit.height)
+                return IntSize((fit.width*k).toInt().coerceAtLeast(1),(fit.height*k).toInt().coerceAtLeast(1))
+            }
+            val quick=scaled(IMAGE_SIZE)
+            draw(quick.width,quick.height,1)
             delay(SETTLE_MILLIS)
-            val device=if(deviceFrame!=null) maxOf(size.width,size.height).coerceIn(IMAGE_SIZE,MAX_RENDER) else IMAGE_SIZE
-            draw(device,2)
+            val settled=scaled(if(deviceFrame!=null) maxOf(size.width,size.height).coerceIn(IMAGE_SIZE,MAX_RENDER) else IMAGE_SIZE)
+            draw(settled.width,settled.height,2)
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) { failed=failureOf(e).short }
         catch(e:OutOfMemoryError) { failed=failureOf(e).short }

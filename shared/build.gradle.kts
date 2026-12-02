@@ -21,7 +21,7 @@ kotlin {
             api(compose.foundation)
             implementation(compose.material3)
             // Conveyance design system: convey main (Kotlin 2.4 / Compose 1.12), including the chip and switch colour parameters.
-            implementation("com.github.HereLiesAz.convey:convey:691365e6")
+            implementation("com.github.HereLiesAz.convey:convey:a6b27984d77801c834bf14650235b848c7c6eff7")
             api(compose.ui)
             // BackHandler lives in its own artifact; tied to the Compose plugin's own version so the two cannot drift.
             implementation("org.jetbrains.compose.ui:ui-backhandler:${org.jetbrains.compose.ComposeBuildConfig.composeVersion}")
