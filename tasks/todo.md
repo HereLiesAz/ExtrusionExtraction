@@ -174,9 +174,9 @@ learned normals; judge with the offline measures; desktop and Android only.
 
 - [ ] 1. Field smoothing: light separable blur of near-surface TSDF voxels after `fillEnclosedCavities`; test on a synthetic sphere (roughness down, volume change bounded)
 - [ ] 2. `smoothSurface(mesh, amount)`: Taubin lambda|mu for amount > 0, bounded unsharp for amount < 0; displacement capped to a fraction of voxel spacing; boundaries and joint-protected vertices fixed; output validated by `repairMesh` + `firstNonAdjacentIntersection`, else input returned
-- [ ] 3. Non-destructive slider (smooth <-> sharpen) in `App.kt`, always applied to the raw mesh; vertex count unchanged so rig weights stay valid; atlas re-baked (measure cost first)
+- [ ] 3. Non-destructive slider (smooth <-> sharpen) in `App.kt`, always applied to the raw mesh; vertex count, order and UVs unchanged, so rig weights and atlas layout stay valid; whether the atlas needs re-baking (texels sample photos at the moved surface) is decided by measuring the colour shift, and any re-bake runs on slider release, not per drag
 - [ ] 4. Depth refinement: move vertices along the normal toward the weighted median of the depth residual in views that see them, clamped to one voxel
 - [ ] 5. Normal map: per-texel normals from DA3 depth gradients, baked into the GLB; compare against a shading-derived map
 - [ ] 6. Learned normals: shortlist monocular normal models, check licence and size first (none verified yet)
 - [ ] 7. Measures (offline, as before): cross-view silhouette consistency and IoU must not drop; roughness (mean angle between adjacent face normals); shrinkage (volume ratio); detail retention (high-frequency energy against DA3 depth); before/after renders of the nine images
-- [ ] 8. Ship only what improves roughness without lowering consistency or IoU; record negative results here, as for ordering and pruning
+- [ ] 8. Ship gates, by kind. Every change: consistency and IoU must not drop. Smoothing (1-3): roughness down, shrinkage bounded. Geometry detail (4): detail retention up, with roughness allowed to rise only as far as that retained detail accounts for. Shading-only detail (5-6): measured on relit renders against DA3 depth normals, since face-normal roughness cannot change. Record negative results here, as for ordering and pruning
