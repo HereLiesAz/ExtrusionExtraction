@@ -133,6 +133,44 @@ class NormalMapTest {
         assertContentEquals(model.glb,writeGlb(back.mesh,back.rig,back.atlas))
         val failure=assertFails { readModelPacket(ByteArrayInputStream(data),data.size.toLong(),external=true) }
         assertTrue(failure.message!!.contains("Trailing"),failure.message)
+        // The Colab writer path strips the map: no trailer, a plain GLB, and the external reader accepts it.
+        val colab=ByteArrayOutputStream().also{ b->DataOutputStream(b).use{ writeColabModelPacket(it,model) } }.toByteArray()
+        assertTrue(colab.size<data.size-atlas.normalPng!!.size,"Colab packet still carries the relief trailer.")
+        val imported=readModelPacket(ByteArrayInputStream(colab),colab.size.toLong(),external=true)
+        assertNull(assertNotNull(imported.atlas).normalPng)
+        val json=String(imported.glb,Charsets.ISO_8859_1)
+        assertFalse(json.contains("TANGENT") || json.contains("normalTexture"))
+        assertContentEquals(atlas.png,imported.atlas!!.png)
+        assertContentEquals(atlas.uv,imported.atlas!!.uv)
+    }
+
+    @Test fun colabResultFromAReliefAtlasIsImportable() {
+        val atlas=assertNotNull(bakeTextureAtlas(mesh,PhotoTexture(frame(ripple),listOf(ripple))))
+        assertNotNull(atlas.normalPng)
+        val model=GeneratedModel(mesh,null,atlas,writeGlb(mesh,null,atlas))
+        assertTrue(String(model.glb,Charsets.ISO_8859_1).contains("TANGENT"),"Fixture must start with a relief GLB.")
+        val dir=java.nio.file.Files.createTempDirectory("ee-relief-colab").toFile()
+        try {
+            fun bundle(write:(DataOutputStream,GeneratedModel)->Unit):ByteArray {
+                val file=java.io.File(dir,"packet").also{ DataOutputStream(it.outputStream()).use{ out->write(out,model) } }
+                return ByteArrayOutputStream().also{ writeColabResult(it,mapOf(RigMode.NONE to file)) }.toByteArray()
+            }
+            // The unstripped writer (the old Headless path) produced bundles the importer refuses.
+            val old=bundle(::writeModelPacket)
+            assertTrue(assertFails{ readColabResult(ByteArrayInputStream(old)) }.message!!.contains("Trailing"))
+            val decoded=readColabResult(ByteArrayInputStream(bundle(::writeColabModelPacket))).getValue(RigMode.NONE)
+            assertNull(assertNotNull(decoded.atlas).normalPng)
+            assertContentEquals(withoutNormalMap(model).glb,decoded.glb)
+            assertFalse(String(decoded.glb,Charsets.ISO_8859_1).let{ it.contains("TANGENT")||it.contains("normalTexture") })
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun withoutNormalMapLeavesOtherModelsUntouched() {
+        val plain=assertNotNull(bakeTextureAtlas(mesh))
+        val textured=GeneratedModel(mesh,null,plain,writeGlb(mesh,null,plain))
+        assertSame(textured,withoutNormalMap(textured))
+        val vertexColors=GeneratedModel(mesh,null,null,writeGlb(mesh,null,null))
+        assertSame(vertexColors,withoutNormalMap(vertexColors))
     }
 
     @Test fun packetWithoutANormalMapKeepsItsLayout() {

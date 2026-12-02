@@ -38,6 +38,10 @@ done
 "${JAVA_HOME:?JDK 17 required}/bin/jlink" --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.zipfs --strip-debug --no-header-files --no-man-pages --output "$worker/runtime"
 cp docs/MODEL_PROVENANCE.md "$worker/"
 git rev-parse HEAD > "$worker/source-revision.txt"
+# The job format this worker decodes; the notebook refuses a worker whose format it does not speak.
+job_format="$(sed -n 's/^const val COLAB_JOB_FORMAT="\([A-Z0-9]*\)"$/\1/p' shared/src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/ColabJob.kt)"
+[[ "$job_format" =~ ^EEJ[0-9]+$ ]] || { echo "Cannot read COLAB_JOB_FORMAT" >&2; exit 1; }
+printf '%s\n' "$job_format" > "$worker/worker-format.txt"
 cat > "$worker/run" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail

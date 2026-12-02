@@ -1,17 +1,16 @@
 package com.hereliesaz.extrusionextraction.desktop
 
-import com.hereliesaz.extrusionextraction.shared.RigMode
-import com.hereliesaz.extrusionextraction.shared.ReferenceBounds
-import com.hereliesaz.extrusionextraction.shared.OnnxDevice
-import com.hereliesaz.extrusionextraction.shared.LearnedRigDevice
-import com.hereliesaz.extrusionextraction.shared.parseReconstructionAcceleration
-import com.hereliesaz.extrusionextraction.shared.checkOnnxExecution
+import com.hereliesaz.extrusionextraction.shared.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 
@@ -85,5 +84,48 @@ class HeadlessTest {
         val fixture=thinReference(true)
         try { assertTrue(fixture.view.croppedForeground,"Crop-edge contact was not reported.") }
         finally { fixture.file.delete() }
+    }
+
+    /** A photo atlas with relief carries a normal map and a TANGENT/normalTexture GLB. The worker's
+     * publish path must still produce a bundle the importers accept (they reject the trailer).
+     */
+    @Test fun publishedColabBundleFromAReliefAtlasIsImportable() {
+        val n=IMAGE_SIZE
+        val view=CameraView(ViewImage("t",IntArray(n*n){0xff808080.toInt()}),
+            FloatArray(n*n){2f+.005f*kotlin.math.sin(2f*Math.PI.toFloat()*((it%n)-252)/24f)},FloatArray(n*n){1f},
+            floatArrayOf(100f,0f,252f,0f,100f,252f,0f,0f,1f),floatArrayOf(1f,0f,0f,1f,0f,1f,0f,2f,0f,0f,1f,3f))
+        val mesh=Mesh(listOf(Vec3(0f,0f,0f),Vec3(.1f,0f,0f),Vec3(0f,.1f,0f)),List(3){Vec3(0f,0f,1f)},intArrayOf(0,1,2))
+        val atlas=assertNotNull(bakeTextureAtlas(mesh,PhotoTexture(ReconstructionFrame(view,Vec3(0f,0f,-2f),2f,.01f),listOf(view))))
+        assertNotNull(atlas.normalPng,"Fixture needs relief.")
+        val model=GeneratedModel(mesh,null,atlas,writeGlb(mesh,null,atlas))
+        val root=java.nio.file.Files.createTempDirectory("ee-headless-publish").toFile()
+        try {
+            val staging=java.io.File(root,"staging").also{it.mkdirs()}
+            val output=java.io.File(root,"out").also{it.mkdirs()}
+            publishColabBundle(staging,output,emptyMap(),RigMode.NONE,model)
+            val decoded=java.io.File(output,"reconstruction.eeresult").inputStream().buffered().use(::readColabResult)
+            val imported=decoded.getValue(RigMode.NONE)
+            assertNull(assertNotNull(imported.atlas).normalPng)
+            val json=String(imported.glb,Charsets.ISO_8859_1)
+            assertFalse(json.contains("TANGENT") || json.contains("normalTexture"))
+            assertContentEquals(atlas.png,imported.atlas!!.png)
+            assertTrue(java.io.File(staging,"NONE").isFile,"The staged packet is kept for later bundle rewrites.")
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun failedBundlePublishLeavesNothingBehind() {
+        val root=java.nio.file.Files.createTempDirectory("ee-headless-publish").toFile()
+        try {
+            val staging=java.io.File(root,"staging").also{it.mkdirs()}
+            val output=java.io.File(root,"out").also{it.mkdirs()}
+            val mesh=Mesh(listOf(Vec3(0f,0f,0f),Vec3(1f,0f,0f),Vec3(0f,1f,0f)),List(3){Vec3(0f,0f,1f)},intArrayOf(0,1,2))
+            val glb=writeGlb(mesh,null)
+            // A bundle must start with the unrigged result; offering only a template variant is refused.
+            assertFailsWith<IllegalArgumentException>{
+                publishColabBundle(staging,output,emptyMap(),RigMode.TEMPLATE,GeneratedModel(mesh,null,null,glb))
+            }
+            assertFalse(java.io.File(output,"reconstruction.eeresult").exists())
+            assertEquals(emptyList(),staging.list()!!.toList())
+        } finally { root.deleteRecursively() }
     }
 }

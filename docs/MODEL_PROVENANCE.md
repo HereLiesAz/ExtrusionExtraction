@@ -7,7 +7,7 @@ Graph: model.onnx (full precision). Published SHA-256:
 
 Upstream: depth-anything/DA3-BASE, Apache-2.0. Conversion is third-party. Graph input is float32 [1,4,3,504,504]; output names are depth, depth_conf, intrinsics and extrinsics. Camera extrinsics transform world to camera; poses and depth share an arbitrary global scale.
 
-The app verifies the complete byte stream before opening it in ONNX Runtime. It accepts only the pinned graph, whether downloaded or imported. No uploaded user references, telemetry, or generation requests are sent to the model host. The graph is not redistributed in the installers. See the source repository's LICENSE.txt for terms and the model card for credit and conversion details.
+The app verifies the complete byte stream before opening it in ONNX Runtime. It accepts only the pinned graph, whether downloaded or imported. A download that is interrupted keeps its partial file (`model.onnx.part` and a `.part.meta` record of the source and the server's strong ETag or Last-Modified) and the next attempt resumes it with an HTTP Range request guarded by If-Range; a server that ignores Range, a changed file or a mismatching Content-Range restarts from zero, and the digest of the complete file is always checked before it replaces the installed graph (a resumed file that fails it is discarded and fetched once more from zero). Callers can cancel a download through a checkpoint callback, which also closes the connection. The installed file is verified again against the same digest every time a reconstruction loads it (a size-and-modification-time cache in the running process avoids re-reading it for repeat runs); a changed or corrupt file stops the run with a checksum error asking you to delete and install it again. A same-user process that rewrites the file and restores its size and modification time within one process lifetime, or swaps it between the check and ONNX Runtime opening the path, is not detected. No uploaded user references, telemetry, or generation requests are sent to the model host. The graph is not redistributed in the installers. See the source repository's LICENSE.txt for terms and the model card for credit and conversion details.
 
 ## Foreground model
 
@@ -18,7 +18,7 @@ Graph: u2netp.onnx; 4,574,861 bytes. Published SHA-256:
 
 Original weights: [U²-Net](https://github.com/xuebinqin/U-2-Net), Apache-2.0; ONNX asset distributed by [rembg](https://github.com/danielgatis/rembg/releases/tag/v0.0.0), MIT code. Credit: Qin et al., *U²-Net: Going Deeper with Nested U-Structure for Salient Object Detection*, Pattern Recognition 106 (2020), 107404.
 
-Input float32 [1,3,320,320], RGB NCHW, maximum-intensity scaling and ImageNet normalization. Output zero is float32 [1,1,320,320] fused saliency. The app uses shared bilinear interpolation (rather than Lanczos), min–max normalization, and rejects degenerate predictions. Model files are not redistributed.
+Input float32 [1,3,320,320], RGB NCHW, maximum-intensity scaling and ImageNet normalization. Output zero is float32 [1,1,320,320] fused saliency. The app uses shared bilinear interpolation (rather than Lanczos), min–max normalization, and rejects degenerate predictions. The installed graph is re-verified against its pinned digest each time the foreground stage loads it (same cache and limits as the DA3 graph). Model files are not redistributed.
 
 ## SkinTokens learned rigging
 
