@@ -1,0 +1,70 @@
+package com.hereliesaz.extrusionextraction.shared
+
+import kotlin.test.*
+
+class TouchMathTest {
+    private fun near(a:Float,b:Float,e:Float=1e-4f)=assertTrue(kotlin.math.abs(a-b)<=e,"$a != $b")
+
+    @Test fun zoomIsClampedToItsRange() {
+        val t=ViewTransform()
+        near(MAX_ZOOM,t.zoomedAround(1000f,0f,0f).zoom)
+        near(MIN_ZOOM,t.zoomedAround(.001f,0f,0f).zoom)
+        near(MIN_ZOOM,t.zoomedAround(3f,0f,0f).zoomedAround(.01f,0f,0f).zoom)
+    }
+
+    @Test fun zoomingKeepsTheFocusPointFixed() {
+        // A model point at normalized screen position s maps to pan+zoom*m; the focus must not move.
+        val before=ViewTransform(2f,.2f,-.1f)
+        val fx=.3f;val fy=.25f
+        val modelX=(fx-before.panX)/before.zoom;val modelY=(fy-before.panY)/before.zoom
+        val after=before.zoomedAround(1.5f,fx,fy)
+        near(fx,after.panX+after.zoom*modelX);near(fy,after.panY+after.zoom*modelY)
+    }
+
+    @Test fun panningIsBoundedAndAbsentAtRest() {
+        val rest=ViewTransform().pannedBy(.4f,-.4f)
+        near(0f,rest.panX);near(0f,rest.panY)
+        val zoomed=ViewTransform(3f).pannedBy(9f,-9f)
+        near(1f,zoomed.panX);near(-1f,zoomed.panY)
+    }
+
+    @Test fun zoomingOutRecentresWhenThePanNoLongerFits() {
+        val t=ViewTransform(4f,1.5f,1.5f).zoomedAround(.25f,0f,0f)
+        near(1f,t.zoom);near(0f,t.panX);near(0f,t.panY)
+    }
+
+    @Test fun doubleTapMagnifiesThenResets() {
+        val first=ViewTransform().doubleTapped(.2f,.1f)
+        assertTrue(first.zoom>1.5f)
+        assertEquals(ViewTransform(),first.doubleTapped(-.3f,.3f))
+    }
+
+    @Test fun flingDecaysMonotonicallyAndStops() {
+        var v=3f;var steps=0
+        while(v!=0f && steps<10_000) { val n=decayedVelocity(v,1f/60f);assertTrue(n<v);v=n;steps++ }
+        assertEquals(0f,v);assertTrue(steps in 10..600,"settled after $steps frames")
+        near(-1f,decayedVelocity(-1f,0f))
+    }
+
+    @Test fun reorderLandsInTheSlotUnderTheFinger() {
+        assertEquals(2,reorderTarget(0,2.2f*100f,100f,5))
+        assertEquals(1,reorderTarget(3,-2.4f*100f,100f,5))
+        assertEquals(0,reorderTarget(1,-900f,100f,5))
+        assertEquals(4,reorderTarget(1,900f,100f,5))
+        assertEquals(3,reorderTarget(3,40f,100f,5),"less than half a slot stays put")
+    }
+
+    @Test fun sheetSnapsByPositionAndFlick() {
+        val h=listOf(150f,500f,900f)
+        assertEquals(1,snapDetent(480f,0f,h))
+        assertEquals(0,snapDetent(300f,0f,h))
+        assertEquals(2,snapDetent(500f,3000f,h),"upward flick from half goes full")
+        assertEquals(0,snapDetent(500f,-3000f,h),"downward flick from half goes to peek")
+        assertEquals(1,snapDetent(500f,100f,h),"slow release stays")
+    }
+
+    @Test fun swipeDismissNeedsEnoughTravelEitherWay() {
+        assertFalse(swipeDismisses(30f,100f));assertTrue(swipeDismisses(46f,100f));assertTrue(swipeDismisses(-60f,100f))
+        assertFalse(swipeDismisses(500f,0f))
+    }
+}

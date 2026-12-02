@@ -22,4 +22,21 @@ class ModelPreviewTest {
         assertTrue(combined.contains(0xffffb74d.toInt()))
         assertFalse(render(false,true,false).contains(red))
     }
+
+    @Test fun zoomMagnifiesAndPanMovesTheModel() {
+        val mesh=Mesh(listOf(Vec3(-1f,-1f,0f),Vec3(1f,-1f,0f),Vec3(0f,1f,0f)),
+            List(3){Vec3(0f,0f,1f)},intArrayOf(0,1,2))
+        val model=GeneratedModel(mesh,null,null,byteArrayOf())
+        val background=0xff202428.toInt()
+        fun covered(v:ViewTransform):Pair<Int,Float> {
+            val px=renderModelPreview(model,null,0f,0f,false,false,false,v).argb
+            val on=px.indices.filter { px[it]!=background }
+            return on.size to on.map{it%IMAGE_SIZE}.average().toFloat()
+        }
+        val (rest,restX)=covered(ViewTransform())
+        val (zoomed,_)=covered(ViewTransform(2f))
+        assertTrue(zoomed>rest*3,"2x zoom covers about 4x the pixels: $rest -> $zoomed")
+        val (_,movedX)=covered(ViewTransform(2f,.5f,0f))
+        assertTrue(movedX>restX+IMAGE_SIZE*.3f,"positive pan moves the model right: $restX -> $movedX")
+    }
 }
