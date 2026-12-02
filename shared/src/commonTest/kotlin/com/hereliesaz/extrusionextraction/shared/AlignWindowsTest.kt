@@ -59,7 +59,7 @@ class AlignWindowsTest {
     }
 
     @Test fun strictModeRethrowsTheFirstDisagreementUnchanged() {
-        val e=assertFailsWith<IllegalArgumentException> { alignWindows(9,fake(images(9),bad=setOf(5)),tolerant=false) }
+        val e=assertFailsWith<WindowAlignmentException> { alignWindows(9,fake(images(9),bad=setOf(5)),tolerant=false) }
         assertTrue(e.message!!.startsWith("Camera poses disagree across windows"),e.message)
     }
 
@@ -82,5 +82,37 @@ class AlignWindowsTest {
         val aligned=alignWindows(4,fake(images(4),calls=calls))
         assertEquals(listOf(listOf(0,1,2,3)),calls)
         assertEquals(4,aligned.views.size)
+    }
+
+    // Only a real disagreement between windows may cost the user a reference. Anything else is a bug or a failed inference
+    // and has to surface, not be reported as "camera poses disagree".
+    private fun failingOnSecondCall(imgs:List<ViewImage>,failure:(List<Int>)->List<CameraView>):(List<Int>)->List<CameraView> {
+        val good=fake(imgs);var calls=0
+        return { idx-> if(++calls==2) failure(idx) else good(idx) }
+    }
+    @Test fun anIllegalArgumentFromInferenceIsNotMistakenForAViewDisagreement() {
+        val e=assertFailsWith<IllegalArgumentException> {
+            alignWindows(9,failingOnSecondCall(images(9)) { throw IllegalArgumentException("inference input rejected") })
+        }
+        assertEquals("inference input rejected",e.message)
+        assertFalse(e is WindowAlignmentException)
+    }
+    @Test fun aWindowOfTheWrongSizeIsAProgrammingErrorNotASkippedView() {
+        val imgs=images(9);val good=fake(imgs)
+        val e=assertFailsWith<IllegalArgumentException> { alignWindows(9,failingOnSecondCall(imgs) { good(it).dropLast(1) }) }
+        assertFalse(e is WindowAlignmentException,e.message)
+        assertEquals("Window must hold $VIEW_COUNT views and start inside the established set.",e.message)
+    }
+    @Test fun camerasForTheWrongImagesAreAProgrammingErrorNotASkippedView() {
+        val imgs=images(9);val other=images(9);val wrong=fake(other)
+        val e=assertFailsWith<IllegalArgumentException> { alignWindows(9,failingOnSecondCall(imgs) { wrong(it) }) }
+        assertFalse(e is WindowAlignmentException,e.message)
+        assertEquals("Window references do not match.",e.message)
+    }
+    @Test fun otherExceptionTypesPropagateToo() {
+        assertFailsWith<IllegalStateException> { alignWindows(9,failingOnSecondCall(images(9)) { error("engine failed") }) }
+    }
+    @Test fun aDisagreementIsAnAlignmentException() {
+        assertTrue(WindowAlignmentException("x") is IllegalArgumentException,"strict callers that catch IllegalArgumentException keep working")
     }
 }
