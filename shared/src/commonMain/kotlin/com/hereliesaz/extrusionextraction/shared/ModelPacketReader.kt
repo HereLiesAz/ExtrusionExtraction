@@ -90,6 +90,8 @@ internal fun readModelPacketPayload(input:ModelPacketReader,external:Boolean,ver
             bytes(if(external)64*1024*1024 else Int.MAX_VALUE),size)
     } else null
     val glb=bytes(if(external)MAX_COLAB_MODEL_BYTES.toInt() else Int.MAX_VALUE)
+    // Private desktop IPC only: the baked normal map trails the GLB when the atlas has one.
+    val relief=if(!external && atlas!=null && input.remaining>0L) bytes() else null
     require(input.remaining==0L) { "Trailing model packet data." }
     if(external) {
         require(mesh.colors.all { it.x in 0f..1f && it.y in 0f..1f && it.z in 0f..1f }) { "Invalid vertex colors." }
@@ -122,7 +124,8 @@ internal fun readModelPacketPayload(input:ModelPacketReader,external:Boolean,ver
                 png[26].toInt()==0 && png[27].toInt()==0 && png[28].toInt()==0) { "Invalid texture PNG header." }
         }
     }
-    val model=GeneratedModel(mesh,rig,atlas,glb)
+    val model=GeneratedModel(mesh,rig,
+        if(relief!=null && atlas!=null) TextureAtlas(atlas.uv,atlas.png,atlas.size,relief) else atlas,glb)
     if(external) verifyGlb(model)
     return model
 }

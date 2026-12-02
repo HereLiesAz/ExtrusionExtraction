@@ -1,7 +1,9 @@
 package com.hereliesaz.extrusionextraction.shared
 
-/** Per-corner UVs and a self-contained sRGB PNG. The original mesh is unchanged. */
-class TextureAtlas(val uv:FloatArray,val png:ByteArray,val size:Int)
+/** Per-corner UVs and a self-contained sRGB PNG. The original mesh is unchanged.
+ * [normalPng] is an optional tangent-space normal map (linear RGB PNG) sharing the same UVs.
+ */
+class TextureAtlas(val uv:FloatArray,val png:ByteArray,val size:Int,val normalPng:ByteArray?=null)
 
 /** Geometry, optional rig and texture from the same successful GLB export. */
 class GeneratedModel(val mesh:Mesh,val rig:Rig?,val atlas:TextureAtlas?,val glb:ByteArray)

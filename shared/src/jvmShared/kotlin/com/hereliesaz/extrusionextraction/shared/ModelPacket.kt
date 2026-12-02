@@ -5,7 +5,10 @@ import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.EOFException
 
-/** Shared binary model payload for the private desktop IPC and versioned Colab result envelope. */
+/** Shared binary model payload for the private desktop IPC and versioned Colab result envelope.
+ * A baked normal map rides after the GLB as an optional trailer, so packets without one (every
+ * Colab result) keep their exact layout. Only the private desktop IPC reads the trailer.
+ */
 fun writeModelPacket(out:DataOutputStream,model:GeneratedModel) {
     fun ints(values:IntArray) { out.writeInt(values.size);values.forEach(out::writeInt) }
     fun floats(values:FloatArray) { out.writeInt(values.size);values.forEach(out::writeFloat) }
@@ -28,6 +31,7 @@ fun writeModelPacket(out:DataOutputStream,model:GeneratedModel) {
     out.writeBoolean(atlas!=null)
     if(atlas!=null) { out.writeInt(atlas.size);floats(atlas.uv);bytes(atlas.png) }
     bytes(model.glb)
+    atlas?.normalPng?.let(::bytes)
 }
 
 /** A length-limited view of a stream, without closing or consuming the next packet. */
