@@ -39,8 +39,10 @@ internal fun DetentSheet(expanded:List<Dp>,detent:Int,onDetent:(Int)->Unit,onHei
     val scope=rememberCoroutineScope()
     val height=remember { Animatable(px[detent.coerceIn(px.indices)]) }
     LaunchedEffect(detent,px) { height.animateTo(px[detent.coerceIn(px.indices)],spring(stiffness=Spring.StiffnessMediumLow)) }
+    // The state is remembered once, so it must read the current detent heights (the peek grows once the header is measured).
+    val bounds by rememberUpdatedState(px)
     val drag=rememberDraggableState { delta ->
-        scope.launch { height.snapTo((height.value-delta).coerceIn(px.min(),px.max())) }
+        scope.launch { height.snapTo((height.value-delta).coerceIn(bounds.min(),bounds.max())) }
     }
     val shown=with(density){ height.value.toDp() }
     LaunchedEffect(shown) { onHeight(shown) }

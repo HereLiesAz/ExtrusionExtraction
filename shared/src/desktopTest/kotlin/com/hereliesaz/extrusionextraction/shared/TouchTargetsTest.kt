@@ -17,8 +17,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Every interactive node in the whole app, populated with references and with Advanced open, must be at least
- * 48dp in both dimensions, on a phone-sized and a tablet-sized window.
+/** Every interactive node, with references loaded, a generated model showing and Advanced open, must be at least
+ * 48dp in both dimensions on a phone-sized and a tablet-sized window. The Colab pairing controls that only appear
+ * after Google authorization are not composed here; they use the same wrappers, which the source guard enforces.
  */
 @OptIn(ExperimentalTestApi::class)
 class TouchTargetsTest {
@@ -31,7 +32,10 @@ class TouchTargetsTest {
         downloadLearned={},selectLearned={_,_->},selectImages={ done -> done(Result.success(images)) },
         save={_,_->},saveColabJob={_,_->},importColabResult={},openColab={error("no browser")},authorizeColab={},
         bitmap={ ImageBitmap(8,8) },decodeTexture={ IntArray(0) },desktop=true,
-        generate={ _,_,_,_ -> error("not under test") },reshape={ model,_ -> model })
+        generate={ _,_,_,_ -> ReconstructionSession(triangle,{ _,_ -> triangle }) },reshape={ model,_ -> model })
+
+    private val triangle=GeneratedModel(Mesh(listOf(Vec3(-1f,-1f,0f),Vec3(1f,-1f,0f),Vec3(0f,1f,0f)),
+        List(3){ Vec3(.5f,.5f,.5f) },intArrayOf(0,1,2)),null,null,ByteArray(8))
 
     private val interactive=SemanticsMatcher("interactive") {
         it.config.contains(SemanticsActions.OnClick) || it.config.contains(SemanticsActions.SetProgress) ||
@@ -47,6 +51,11 @@ class TouchTargetsTest {
             }
             onNode(hasText("Add (0/",substring=true) and hasClickAction()).performScrollTo().performClick()
             waitForIdle()
+            onNode(hasText("Generate") and hasClickAction()).performClick()
+            waitUntil(timeoutMillis=20_000) { onAllNodesWithContentDescription("Generated model").fetchSemanticsNodes().isNotEmpty() }
+            // A generated model collapses the sheet to its peek; reopen it so the controls below can be scrolled to.
+            val handle=SemanticsMatcher("sheet handle") { it.config.getOrNull(SemanticsActions.OnClick)?.label=="Expand or collapse panel" }
+            if(onAllNodes(handle).fetchSemanticsNodes().isNotEmpty()) { onNode(handle).performClick();waitForIdle() }
             onNode(hasText("Advanced",substring=true) and hasClickAction()).performScrollTo().performClick()
             waitForIdle()
             fun describe(n:SemanticsNode):String =
@@ -77,7 +86,8 @@ class TouchTargetsTest {
             println("TOUCH $w x $h: ${nodes.size} interactive controls")
             val small=nodes.filter { minOf(it.second,it.third)<48f-.5f }
             println("TOUCH $w x $h: below 48dp -> ${small.map { "${it.first} ${it.second}x${it.third}" }}")
-            assertTrue(nodes.size>20,"expected the full control set, found ${nodes.size}")
+            assertTrue(nodes.any { it.first=="Rig" } && nodes.any { it.first=="Surface" },"preview chips must be measured")
+            assertTrue(nodes.size>30,"expected the full control set, found ${nodes.size}")
             assertEquals(emptyList(),small,"controls under 48dp at ${w}x$h")
         }
     }

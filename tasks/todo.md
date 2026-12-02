@@ -212,7 +212,7 @@ Results (measured with `TouchTargetsTest` and `TouchScreenshots`, same harness o
 
 | measure | before | after |
 |---|---|---|
-| interactive controls under 48dp (laid-out size) | 30 of 30, phone and tablet | 0 of 32 (phone), 0 of 31 (tablet) |
+| interactive controls under 48dp (laid-out size) | 30 of 30, phone and tablet | 0 of 37 (phone), 0 of 36 (tablet), with a model showing and Advanced open |
 | Add and Generate visible at cold start without scrolling | neither, phone and tablet | both, phone and tablet |
 | taps from cold start to a running generation | Add, scroll to Generate, Generate | Add, Generate |
 | sliders: hit area | 32dp thumb box | 48dp |

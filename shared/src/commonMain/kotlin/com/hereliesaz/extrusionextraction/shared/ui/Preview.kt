@@ -43,7 +43,9 @@ private fun Modifier.cameraGestures(onTouch:()->Unit,onOrbit:(Offset)->Unit,
             val down=awaitFirstDown(requireUnconsumed=false)
             onTouch()
             val tracker=VelocityTracker();tracker.addPosition(down.uptimeMillis,down.position)
-            var transformed=false
+            // Pinching latches `transformed` so lifting one finger cannot jump the camera. A secondary-button drag is a
+            // single-pointer pan that must continue every move, so it is tracked apart from that latch.
+            var transformed=false;var secondary=false
             do {
                 val event=awaitPointerEvent()
                 val pressed=event.changes.filter { it.pressed }
@@ -54,12 +56,12 @@ private fun Modifier.cameraGestures(onTouch:()->Unit,onOrbit:(Offset)->Unit,
                 } else if(pressed.size==1 && !transformed) {
                     val change=pressed.first()
                     val delta=change.positionChange()
-                    if(event.buttons.isSecondaryPressed) { transformed=true;onTransform(1f,delta,change.position) }
+                    if(secondary || event.buttons.isSecondaryPressed) { secondary=true;onTransform(1f,delta,change.position) }
                     else { onOrbit(delta);tracker.addPosition(change.uptimeMillis,change.position) }
                     change.consume()
                 }
             } while(event.changes.any { it.pressed })
-            if(!transformed) {
+            if(!transformed && !secondary) {
                 val v=tracker.calculateVelocity()
                 onFling(Offset(v.x,v.y))
             }

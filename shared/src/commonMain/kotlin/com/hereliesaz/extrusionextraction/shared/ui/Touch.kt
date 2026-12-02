@@ -36,10 +36,10 @@ internal fun TouchTextButton(onClick:()->Unit,modifier:Modifier=Modifier,enabled
                              content:@Composable RowScope.()->Unit) =
     TextButton(onClick,modifier.heightIn(min=Touch.target),enabled,content=content)
 
-/** Filter chip stretched to the touch target height. */
+/** Filter chip stretched to the touch target in both dimensions. */
 @Composable
 internal fun TouchChip(selected:Boolean,onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:Boolean=true) =
-    FilterChip(selected=selected,onClick=onClick,enabled=enabled,modifier=modifier.heightIn(min=Touch.target),
+    FilterChip(selected=selected,onClick=onClick,enabled=enabled,modifier=modifier.heightIn(min=Touch.target).widthIn(min=Touch.target),
         label={Text(label,maxLines=2)})
 
 /** Whole row toggles, not just the 20dp box. */

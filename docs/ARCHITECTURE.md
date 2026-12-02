@@ -17,7 +17,7 @@
 
 ## Touch interface
 
-Layout is preview-first. The preview fills the window; controls live in a bottom sheet (`ui/DetentSheet.kt`) with three detents: peek (exactly the handle, status line, progress and the Generate and Export actions), half (photos and surface) and full (everything, with models and Colab folded under "Advanced"). Windows wider than tall use a fixed side panel with the same content. The sheet drags from its handle and header only, so its content scrolls freely; release snaps by flick velocity (`snapDetent`).
+Layout is preview-first. The preview fills the window; controls live in a bottom sheet (`ui/DetentSheet.kt`) with three detents: peek (exactly the handle and the header: status line, Undo after a removal, the missing-references hint or progress, and the Generate and Export actions), half (photos and surface) and full (everything, with models and Colab folded under "Advanced"). Windows wider than tall use a fixed side panel with the same content. The sheet drags from its handle and header only, so its content scrolls freely; release snaps by flick velocity (`snapDetent`).
 
 Every control goes through a wrapper in `ui/Touch.kt` (`TouchButton`, `TouchChip`, `TouchCheckRow`, `TouchSwitchRow`, `TouchSlider`) built on the `Touch` metrics (48dp target, 56dp primary action, 12dp spacing). `TouchTargetsTest` composes the whole app on a phone and a tablet window and fails if any interactive node is under 48dp, and fails if a raw Material control appears in `App.kt`.
 
