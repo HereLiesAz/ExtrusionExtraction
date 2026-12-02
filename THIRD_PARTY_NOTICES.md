@@ -7,7 +7,7 @@ the text to travel with the software, the licence text.
 
 This file is shipped with every artifact: next to the MSI/DMG/DEB payload (`resources/THIRD_PARTY_NOTICES.md`
 and `resources/licenses/`), in the APK (`assets/THIRD_PARTY_NOTICES.md` and `assets/licenses/`), in the web
-distribution (`licenses/`) and in the Colab worker (`worker/THIRD_PARTY_NOTICES.md`, `worker/licenses/`).
+distribution (`THIRD_PARTY_NOTICES.md` and `licenses/` at the site root, beside `index.html`) and in the Colab worker (`worker/THIRD_PARTY_NOTICES.md`, `worker/licenses/`).
 The complete Apache License 2.0 text is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt) and the complete
 SIL Open Font License text for the Azrienoch typeface is in [licenses/Azrienoch-OFL.txt](licenses/Azrienoch-OFL.txt).
 

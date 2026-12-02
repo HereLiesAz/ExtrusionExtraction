@@ -7,7 +7,7 @@ Graph: model.onnx (full precision). Published SHA-256:
 
 Upstream: depth-anything/DA3-BASE, Apache-2.0. Conversion is third-party. Graph input is float32 [1,4,3,504,504]; output names are depth, depth_conf, intrinsics and extrinsics. Camera extrinsics transform world to camera; poses and depth share an arbitrary global scale.
 
-The app verifies the complete byte stream before opening it in ONNX Runtime. It accepts only the pinned graph, whether downloaded or imported. No uploaded user references, telemetry, or generation requests are sent to the model host. The graph is not redistributed in the installers. See the source repository's LICENSE.txt for terms and the model card for credit and conversion details.
+The app verifies the complete byte stream before opening it in ONNX Runtime. It accepts only the pinned graph, whether downloaded or imported. No uploaded user references, telemetry, or generation requests are sent to the model host. The graph is not redistributed in the installers. Licence names, upstream sources and attributions for this and every other third-party component are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The Apache-2.0 label for the third-party ONNX conversion is taken from its publisher's model card; this repository does not independently audit that conversion's terms. See the model card for credit and conversion details.
 
 ## Foreground model
 
