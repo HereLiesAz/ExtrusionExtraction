@@ -116,6 +116,17 @@ class MeshSmoothingTest {
         assertTrue(field[mid+4]>0f && field[mid+4]<1f,"outer voxel ${field[mid+4]}")
         assertEquals(1f,field[0]);assertEquals(1f,field[n*n*n-1]);assertEquals(1f,field[(4*n+4)*n])
     }
+    @Test fun blurResetsExactlyTheOuterShellOfAnInsideFilledField() {
+        // Layout is index=(z*n+y)*n+x. Every face voxel must be 1 afterwards and no interior voxel may be forced to 1.
+        val n=7;val field=FloatArray(n*n*n){-1f}
+        smoothField(field,n,2)
+        for(z in 0 until n) for(y in 0 until n) for(x in 0 until n) {
+            val shell=x==0||y==0||z==0||x==n-1||y==n-1||z==n-1
+            val v=field[(z*n+y)*n+x]
+            if(shell) assertEquals(1f,v,"shell voxel $x,$y,$z") else assertTrue(v<1f,"interior voxel $x,$y,$z forced to $v")
+        }
+        assertEquals(-1f,field[(3*n+3)*n+3],1e-6f)
+    }
     @Test fun zeroPassesLeaveTheFieldUntouched() {
         val n=6;val field=FloatArray(n*n*n){if(it%5==0) -1f else 1f};val copy=field.copyOf()
         smoothField(field,n,0)
