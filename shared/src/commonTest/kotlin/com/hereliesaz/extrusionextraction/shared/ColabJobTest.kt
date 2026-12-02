@@ -12,6 +12,11 @@ class ColabJobTest {
     private val refs=List(4){i->ViewImage("duplicate",IntArray(504*504){if(it==0) 0x12345678+i else 0})}
     private val imageBytes=20+504*504*4
 
+    @Test fun declaredFormatNameIsTheWireMagic() {
+        val bytes=encodeColabJob(ColabJob(refs,72,true,false,true))
+        assertEquals(COLAB_JOB_FORMAT,bytes.copyOfRange(0,4).decodeToString())
+    }
+
     @Test fun wireHeaderAndPixelsAreStable() {
         val bytes=encodeColabJob(ColabJob(refs,72,true,false,true))
         assertEquals(16+4*imageBytes,bytes.size)

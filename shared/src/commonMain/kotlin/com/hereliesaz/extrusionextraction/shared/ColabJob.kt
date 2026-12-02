@@ -1,5 +1,11 @@
 package com.hereliesaz.extrusionextraction.shared
 
+/** The job format name (the four ASCII bytes of the job magic) that the Colab worker archive declares in its
+ * `worker-format.txt` and the notebook requires. `scripts/package_colab_worker.sh` writes it from this constant and
+ * `scripts/test_colab_notebook.py` checks the notebook's `SUPPORTED_WORKER_FORMAT` against it, so the notebook refuses a
+ * worker that does not speak the format the app exports. Change it together with `JOB_MAGIC`.
+ */
+const val COLAB_JOB_FORMAT="EEJ2"
 private const val JOB_MAGIC=0x45454a32 // ASCII EEJ2
 private const val LEGACY_JOB_MAGIC=0x45454a31 // ASCII EEJ1: ARGB only, no bounds or mask flags; no longer accepted.
 private const val HEADER_BYTES=16
