@@ -1,5 +1,6 @@
 """Validate notebook structure and compile every Python cell without allocating a runtime."""
 import json
+import urllib.parse
 from pathlib import Path
 import unittest
 import os
@@ -255,7 +256,7 @@ class ColabNotebookTest(unittest.TestCase):
                 url = request.full_url
                 if "page=1" in url:
                     return io.BytesIO(json.dumps(releases).encode())
-                if "api.github.com" in url:
+                if urllib.parse.urlsplit(url).hostname == "api.github.com":
                     return io.BytesIO(b"[]")
                 return io.BytesIO(bodies[url])
             source = self._cell("ee-cell-1")
