@@ -2,12 +2,15 @@ package com.hereliesaz.extrusionextraction
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.widget.Toast
 import androidx.compose.ui.graphics.asImageBitmap
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -24,9 +27,11 @@ import kotlinx.coroutines.withContext
 class MainActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Always dark: transparent bars with light icons over the black window background (theme ee_window_background).
+        enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(Color.TRANSPARENT),navigationBarStyle=SystemBarStyle.dark(Color.TRANSPARENT))
         val model=File(filesDir,"models/da3.onnx")
         val foreground=segmentationFile(model)
+        val store=FileWorkspaceStore(File(filesDir,"workspace.eew"))
         setContent {
             val scope=rememberCoroutineScope()
             val authorizeColab=rememberColabAuthorization(this@MainActivity)
@@ -75,28 +80,19 @@ class MainActivity:ComponentActivity() {
             val imagesPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
                 val done=imagesDone;imagesDone=null
                 scope.launch {
-                    done?.invoke(withContext(Dispatchers.IO) { runCatching {
+                    // Each picked file decodes on its own: one bad file (corrupt, oversized, unsupported) is named
+                    // and skipped instead of failing the whole batch with a generic message.
+                    val outcome=withContext(Dispatchers.IO) { runCatching {
                         require(uris.size<=MAX_REFERENCES) { "Select at most $MAX_REFERENCES views." }
-                        uris.map { uri ->
-                            val name=contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
-                                ?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "Image"
-                            val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
-                            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,bounds) }
-                            require(bounds.outWidth>0 && bounds.outHeight>0 &&
-                                bounds.outWidth.toLong()*bounds.outHeight<=40_000_000) { "Invalid or oversized image." }
-                            val options=BitmapFactory.Options().apply {
-                                inSampleSize=1
-                                while(maxOf(bounds.outWidth,bounds.outHeight)/inSampleSize>IMAGE_SIZE*2) inSampleSize*=2
-                            }
-                            val bitmap=contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) }
-                                ?: error("Cannot decode $name")
-                            try {
-                                val pixels=IntArray(bitmap.width*bitmap.height)
-                                bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
-                                fitReferenceImage(name,bitmap.width,bitmap.height,pixels)
-                            } finally { bitmap.recycle() }
-                        }
-                    } })
+                        decodeBatch(uris.map { uri ->
+                            uri to (contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
+                                ?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "Image")
+                        },{ it.second }) { (uri,name) -> decodeReference(uri,name) }
+                    } }
+                    outcome.getOrNull()?.takeIf { it.rejected.isNotEmpty() && it.accepted.isNotEmpty() }?.let {
+                        Toast.makeText(this@MainActivity,describeRejections(uris.size,it.rejected),Toast.LENGTH_LONG).show()
+                    }
+                    done?.invoke(outcome.mapCatching { it.toResult(uris.size).getOrThrow() })
                 }
             }
             fun completeExport(uri:android.net.Uri?) {
@@ -121,7 +117,8 @@ class MainActivity:ComponentActivity() {
             }
             val saver=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")) { completeExport(it) }
             val jobSaver=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { completeExport(it) }
-            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // The app draws edge to edge and applies the system-bar insets to its own chrome, not to the stage beneath it.
+            run {
                 App({ model.isFile },
                     { report,done->modelReport=report;modelDone=done;modelPicker.launch(arrayOf("*/*")) },
                     { report->withContext(Dispatchers.IO) { downloadModel(model,transfer=report) } },
@@ -145,8 +142,34 @@ class MainActivity:ComponentActivity() {
                         } } finally { decoded.recycle() }
                     },false,
                     { images,resolution,automaticMask,progress->generateLocal(model,images,resolution,automaticMask,progress) },
-                    { shape,amount->reshapeModel(shape,amount) })
+                    { shape,amount->reshapeModel(shape,amount) },
+                    store=store,
+                    deviceFrame={ argb,w,h->Bitmap.createBitmap(argb,w,h,Bitmap.Config.ARGB_8888).asImageBitmap() },
+                    reducedMotion=android.provider.Settings.Global.getFloat(contentResolver,android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)==0f,
+                    onWorking={ working->GenerationService.keepAlive(this@MainActivity,working) },
+                    metered={ getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered })
             }
         }
+    }
+
+    /** One picked image, scaled to the reference grid with its EXIF orientation applied (BitmapFactory ignores it). */
+    private fun decodeReference(uri:android.net.Uri,name:String):ViewImage {
+        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,bounds) }
+        require(bounds.outWidth>0 && bounds.outHeight>0) { "Not a readable image" }
+        require(bounds.outWidth.toLong()*bounds.outHeight<=40_000_000) { "Image exceeds pixel limit." }
+        val options=BitmapFactory.Options().apply {
+            inSampleSize=1
+            while(maxOf(bounds.outWidth,bounds.outHeight)/inSampleSize>IMAGE_SIZE*2) inSampleSize*=2
+        }
+        val bitmap=contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) }
+            ?: error("Cannot decode $name")
+        try {
+            val pixels=IntArray(bitmap.width*bitmap.height)
+            bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+            val orientation=contentResolver.openInputStream(uri)?.use { readExifOrientation(it) } ?: EXIF_ORIENTATION_NORMAL
+            val upright=applyExifOrientation(pixels,bitmap.width,bitmap.height,orientation)
+            return fitReferenceImage(name,upright.width,upright.height,upright.pixels)
+        } finally { bitmap.recycle() }
     }
 }

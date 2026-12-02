@@ -1,0 +1,46 @@
+# Dependabot version updates. There are three independent Gradle builds (root, headless/, webApp/), each with its own
+# settings.gradle.kts, so each is listed. All three read gradle/libs.versions.toml.
+#
+# The toolchain (Kotlin, Compose Multiplatform, AGP) is deliberately NOT updated here: it moves in lockstep with the
+# convey library (kotlinx.* libraries are not part of it and are updated normally; docs/ARCHITECTURE.md, "Conveyance") and is changed by hand together with the convey pin. convey itself is
+# pinned to a commit on JitPack and is not something Dependabot can resolve.
+#
+# A Dependabot PR does not update gradle/verification-metadata.xml, headless/gradle/verification-metadata.xml or
+# webApp/gradle/verification-metadata.xml, so its build fails dependency verification until they are regenerated; the
+# command is in docs/ARCHITECTURE.md, "Build, versions and supply chain". There are no repository-local GitHub Actions
+# workflows (workflows live in the central catalog, see .github/WORKFLOW_POLICY.md), so no github-actions ecosystem here.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin:*"
+      - dependency-name: "org.jetbrains.kotlin.*"
+      - dependency-name: "org.jetbrains.compose*"
+      - dependency-name: "com.android.*"
+      - dependency-name: "com.github.HereLiesAz.convey*"
+  - package-ecosystem: gradle
+    directory: "/headless"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin:*"
+      - dependency-name: "org.jetbrains.kotlin.*"
+      - dependency-name: "org.jetbrains.compose*"
+      - dependency-name: "com.android.*"
+      - dependency-name: "com.github.HereLiesAz.convey*"
+  - package-ecosystem: gradle
+    directory: "/webApp"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin:*"
+      - dependency-name: "org.jetbrains.kotlin.*"
+      - dependency-name: "org.jetbrains.compose*"
+      - dependency-name: "com.android.*"
+      - dependency-name: "com.github.HereLiesAz.convey*"

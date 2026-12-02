@@ -47,7 +47,7 @@ internal fun readWorkerReferences(file:File):WorkerReferences=file.readData().us
 
 /** Same-version local IPC shares the model payload codec with Colab results. */
 internal fun writeWorkerModel(file:File,model:GeneratedModel)=atomicWrite(file) { writeModelPacket(it,model) }
-internal fun readWorkerModel(file:File):GeneratedModel=file.readData().use { readModelPacket(it,file.length()) }
+internal fun readWorkerModel(file:File):GeneratedModel=file.readData().use { readModelPacket(it,file.length(),external=false) }
 
 private fun writeProgress(dir:File,value:TransferProgress) = atomicWrite(File(dir,"progress")) {
     it.writeUTF(value.label);it.writeLong(value.completed);it.writeLong(value.total ?: -1)
@@ -65,11 +65,21 @@ private fun writeFailure(dir:File,id:Int,error:Throwable) =
 /** A local subprocess owns native allocations. Its death is an ordinary UI error,
  * not an exception that can only be caught inside the crashing native process.
  */
-private class LocalWorker(private val dir:File,private val process:Process):AutoCloseable {
+internal class LocalWorker(private val dir:File,private val process:Process,private val deleteDir:Boolean=true):AutoCloseable {
     private var sequence=0
     private var closed=false
-    private val shutdown=Thread { process.destroyForcibly() }
+    private val shutdown=Thread { shutdownCleanup() }
     init { Runtime.getRuntime().addShutdownHook(shutdown) }
+
+    /** The JVM is exiting: stop the child and, unless the folder holds a resumable download, delete the
+     * exchange folder here. `process.onExit().thenRun` may not run before exit, and never runs if the UI is killed
+     * after this hook (the next start's stale sweep covers that case).
+     */
+    internal fun shutdownCleanup() {
+        process.destroyForcibly()
+        try { process.waitFor(2,java.util.concurrent.TimeUnit.SECONDS) } catch(_:InterruptedException) {}
+        if(deleteDir) dir.deleteRecursively()
+    }
 
     suspend fun await(id:Int,report:(TransferProgress)->Unit):File {
         var last:TransferProgress?=null
@@ -103,12 +113,12 @@ private class LocalWorker(private val dir:File,private val process:Process):Auto
         closed=true
         try { Runtime.getRuntime().removeShutdownHook(shutdown) } catch(_:IllegalStateException) {}
         if(process.isAlive) process.destroyForcibly()
-        process.onExit().thenRun { dir.deleteRecursively() }
+        if(deleteDir) process.onExit().thenRun { dir.deleteRecursively() }
     }
 }
 
 /** Launch the same installed program, or the development JVM with its existing classpath. */
-private fun launchWorker(dir:File,mode:String,model:File,source:File?=null):LocalWorker {
+private fun launchWorker(dir:File,mode:String,model:File,source:File?=null,deleteDir:Boolean=true):LocalWorker {
     val installed=System.getProperty("jpackage.app-path")?.let(::File)?.takeIf{it.isFile}
     val command=if(installed!=null) listOf(installed.absolutePath) else {
         val java=File(System.getProperty("java.home"),"bin/"+if(System.getProperty("os.name").startsWith("Windows"))"java.exe" else "java")
@@ -118,26 +128,63 @@ private fun launchWorker(dir:File,mode:String,model:File,source:File?=null):Loca
     val args=command+listOf(DESKTOP_WORKER_FLAG,dir.absolutePath,mode,model.absolutePath,
         ProcessHandle.current().pid().toString(),source?.absolutePath ?: "")
     return LocalWorker(dir,ProcessBuilder(args).redirectErrorStream(true)
-        .redirectOutput(File(dir,"worker.log")).start())
+        .redirectOutput(File(dir,"worker.log")).start(),deleteDir)
+}
+
+/** Whether the folder belongs to a process that is still running (its `owner` file names that pid). */
+internal fun ownedByLiveProcess(folder:File):Boolean {
+    val pid=try { File(folder,"owner").readText().trim().toLong() } catch(_:Exception) { return false }
+    return ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+}
+
+/** Remove stale temporary data (see [sweepStaleTemporaryFiles]) once per process, sparing folders owned by a live process. */
+internal fun sweepDesktopTemporaryFiles(modelsDir:File?,once:Boolean=true,tempDir:File?=File(System.getProperty("java.io.tmpdir"))) {
+    try {
+        if(once) sweepStaleTemporaryFilesOnce(modelsDir,tempDir,keep=::ownedByLiveProcess)
+        else sweepStaleTemporaryFiles(modelsDir,tempDir,keep=::ownedByLiveProcess)
+    } catch(_:Exception) {}
+}
+
+/** Create a private (owner-only) working folder that records which process owns it. */
+internal fun createPrivateWorkFolder(parent:File?,prefix:String):File {
+    val folder=if(parent==null) Files.createTempDirectory(prefix).toFile() else Files.createTempDirectory(parent.toPath(),prefix).toFile()
+    restrictToOwner(folder)
+    File(folder,"owner").writeText(ProcessHandle.current().pid().toString())
+    return folder
+}
+
+/** Remove control files a previous attempt left in a reused staging folder, keeping any resumable partial download. */
+internal fun clearWorkerControlFiles(dir:File) {
+    dir.listFiles()?.filter { it.name=="progress" || it.name=="worker.log" || it.name=="owner" ||
+        it.name.startsWith("result-") || it.name.startsWith("error-") || it.name.startsWith("request-") }?.forEach { it.delete() }
 }
 
 /** Verify in a child before atomically replacing any existing installed graph.
- * The staging folder is on the destination filesystem and removed on failure.
+ * The staging folder is on the destination filesystem. An import's folder is removed on failure; a download's
+ * folder is kept on failure or cancellation so the next attempt resumes its partial file (see [downloadModel]),
+ * and is removed once the graph is installed.
  */
 internal suspend fun acquireGraphInWorker(destination:File,mode:String,source:File?,report:(TransferProgress)->Unit)=withContext(Dispatchers.IO) {
     val parent=destination.absoluteFile.parentFile
     Files.createDirectories(parent.toPath())
-    val dir=Files.createTempDirectory(parent.toPath(),".ee-acquire-").toFile()
+    sweepDesktopTemporaryFiles(parent)
+    val resumable=mode.startsWith("download-")
+    val dir=if(resumable) File(parent,".ee-acquire-download-"+destination.name).also {
+        it.mkdirs();restrictToOwner(it);clearWorkerControlFiles(it);File(it,"owner").writeText(ProcessHandle.current().pid().toString())
+    } else createPrivateWorkFolder(parent,".ee-acquire-")
     var worker:LocalWorker?=null
+    var installed=false
     try {
         val staged=File(dir,"graph.onnx")
-        worker=launchWorker(dir,mode,staged,source)
+        worker=launchWorker(dir,mode,staged,source,deleteDir=!resumable)
         worker.await(0,report)
         currentCoroutineContext().ensureActive()
         Files.move(staged.toPath(),destination.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
+        installed=true
         Unit
     } finally {
-        if(worker!=null) worker.close() else dir.deleteRecursively()
+        if(worker!=null) worker.close()
+        if(!resumable) { if(worker==null) dir.deleteRecursively() } else if(installed) dir.deleteRecursively()
     }
 }
 
@@ -148,7 +195,8 @@ internal suspend fun reconstructInWorker(model:File,images:List<ViewImage>,resol
     var dir:File?=null
     try {
         return withContext(Dispatchers.IO) {
-            val folder=Files.createTempDirectory("ee-reconstruction-").toFile()
+            sweepDesktopTemporaryFiles(model.absoluteFile.parentFile)
+            val folder=createPrivateWorkFolder(null,"ee-reconstruction-")
             dir=folder
             writeWorkerReferences(File(folder,"references"),images,resolution,mask)
             val running=launchWorker(folder,"reconstruct",model)

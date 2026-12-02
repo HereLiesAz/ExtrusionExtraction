@@ -21,6 +21,15 @@ fun viewWindows(count:Int):List<IntRange> {
     return result
 }
 
+/** Two inference windows cannot be aligned: their shared views disagree on depth, scale or camera pose, or share too
+ * little foreground to compare. This is a property of the data, so [alignWindows] may skip a view because of it. It is an
+ * [IllegalArgumentException] so strict callers that catch that type keep working; every other failure (a malformed window,
+ * mismatched references, an engine error) is not an alignment disagreement and is never caught as one.
+ */
+class WindowAlignmentException(message:String):IllegalArgumentException(message)
+
+private inline fun agreed(condition:Boolean,message:()->String) { if(!condition) throw WindowAlignmentException(message()) }
+
 private fun median(values:List<Float>):Float {
     require(values.isNotEmpty()) { "No valid overlapping depths." }
     val s=values.sorted()
@@ -46,9 +55,11 @@ private fun norm(v:Vec3)=sqrt(v.dot(v))
  * The first window remains the output reference; repeated views are not fused twice.
  */
 fun appendWindow(established:List<CameraView>, start:Int, local:List<CameraView>):List<CameraView> {
-    require(local.size==VIEW_COUNT && start>=0 && start+VIEW_COUNT>established.size)
+    require(local.size==VIEW_COUNT && start>=0 && start+VIEW_COUNT>established.size) {
+        "Window must hold $VIEW_COUNT views and start inside the established set."
+    }
     val overlap=established.size-start
-    require(overlap in 2 until VIEW_COUNT)
+    require(overlap in 2 until VIEW_COUNT) { "Window must share 2 or 3 views with the established set." }
     val logScales=mutableListOf<Float>()
     val typicalDepths=mutableListOf<Float>()
     for(i in 0 until overlap) {
@@ -62,15 +73,15 @@ fun appendWindow(established:List<CameraView>, start:Int, local:List<CameraView>
                 if(ratio.isFinite()) { ratios.add(ratio);typicalDepths.add(a.depth[pixel]) }
             }
         }
-        require(ratios.size>=32) { "Insufficient foreground overlap between windows." }
+        agreed(ratios.size>=32) { "Insufficient foreground overlap between windows." }
         val m=median(ratios)
-        require(median(ratios.map { abs(it-m) })<=.20f) { "Overlapping depths disagree." }
+        agreed(median(ratios.map { abs(it-m) })<=.20f) { "Overlapping depths disagree." }
         logScales.add(m)
     }
     val logScale=median(logScales)
-    require(logScales.all { abs(it-logScale)<=.20f }) { "Overlapping views disagree on scale." }
+    agreed(logScales.all { abs(it-logScale)<=.20f }) { "Overlapping views disagree on scale." }
     val scale=exp(logScale)
-    require(scale.isFinite() && scale>0f)
+    agreed(scale.isFinite() && scale>0f) { "Overlap scale out of range." }
     val globalAnchor=established[start];val localAnchor=local.first()
     val a=multiply(transpose(rotation(globalAnchor)),rotation(localAnchor))
     val offset=center(globalAnchor)-transform(a,center(localAnchor))*scale
@@ -81,7 +92,7 @@ fun appendWindow(established:List<CameraView>, start:Int, local:List<CameraView>
         val delta=multiply(predicted,transpose(rotation(global)))
         val angle=acos(((delta[0]+delta[4]+delta[8]-1f)/2f).coerceIn(-1f,1f))
         val distance=norm(transform(a,center(candidate))*scale+offset-center(global))
-        require(angle.isFinite() && angle<=PI/12 && distance.isFinite() && distance<=depthTolerance) {
+        agreed(angle.isFinite() && angle<=PI/12 && distance.isFinite() && distance<=depthTolerance) {
             "Camera poses disagree across windows. Reorder or replace overlapping views. " +
                 "Shared view ${i+1}/$overlap: rotation ${(angle*180/PI).roundToInt()}° (limit 15°), " +
                 "offset ${(distance*1000).roundToInt()/1000f} (limit ${(depthTolerance*1000).roundToInt()/1000f})."
@@ -105,9 +116,10 @@ class AlignedViews(val views:List<CameraView>,val kept:List<Int>,val skipped:Lis
  * shared cameras disagree with the established frame (DA3 estimates them jointly with the new views, so a different
  * new pair can change the outcome), the next view is tried in place of the first new one; if nothing
  * aligns, the most recently accepted view (the likelier culprit, since it is now an anchor) is dropped when at least
- * four remain, otherwise the next pending view is dropped. Every drop is reported, numbered by [reference]; with
- * [tolerant] false the first disagreement is rethrown unchanged (the strict behaviour)
- * (the caller's own numbering, e.g. the user's original order). Only views that serve as anchors
+ * four remain, otherwise the next pending view is dropped. Every drop is reported, numbered by [reference] (the caller's
+ * own numbering, e.g. the user's original order); with [tolerant] false the first disagreement is rethrown unchanged
+ * (the strict behaviour). Only a [WindowAlignmentException] counts as a disagreement: any other exception, including an
+ * [IllegalArgumentException] from [infer] itself, propagates. Only views that serve as anchors
  * of a later window are cross-checked, so the last one or two views are validated by their own window alone.
  */
 fun alignWindows(count:Int,infer:(List<Int>)->List<CameraView>,checkpoint:()->Unit={},progress:(String)->Unit={},
@@ -135,7 +147,7 @@ fun alignWindows(count:Int,infer:(List<Int>)->List<CameraView>,checkpoint:()->Un
                 established=merged;kept.addAll(fresh);appended=true;window++
                 progress("Depth and cameras: $window/$expected windows complete")
                 break
-            } catch(e:IllegalArgumentException) {
+            } catch(e:WindowAlignmentException) {
                 if(!tolerant) throw e
                 reason=e.message?.substringBefore(". ") ?: reason
             }

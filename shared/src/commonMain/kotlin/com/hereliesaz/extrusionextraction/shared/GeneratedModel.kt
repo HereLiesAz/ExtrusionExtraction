@@ -11,8 +11,11 @@ class GeneratedModel(val mesh:Mesh,val rig:Rig?,val atlas:TextureAtlas?,val glb:
 /** A validated reconstruction can produce alternate rig variants without another depth pass.
  * [close] releases the platform session when the inputs change or the workspace closes.
  * [notes] lists the adjustments made on the user's behalf (skipped or reordered references, lower mesh detail).
+ * [azimuthsDegrees] is each input reference's estimated azimuth from the first, indexed like the inputs; empty when
+ * the engine did not estimate viewpoints (four references, or automatic ordering off).
  */
 class ReconstructionSession(val base:GeneratedModel,
                             val createVariant:suspend (RigMode,(String)->Unit)->GeneratedModel,
                             val close:()->Unit={},
-                            val notes:List<String> = emptyList())
+                            val notes:List<String> = emptyList(),
+                            val azimuthsDegrees:List<Float> = emptyList())

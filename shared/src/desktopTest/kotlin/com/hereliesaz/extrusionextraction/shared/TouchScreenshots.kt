@@ -9,10 +9,11 @@ import org.jetbrains.skia.Image
 import java.io.File
 import kotlin.math.*
 import kotlin.test.Test
+import org.junit.Assume
 
 /** Renders the real app at phone and tablet sizes to PNG for before/after comparison.
  * Off unless EE_SCREENS=<dir> is set (EE_SCREENS_TAG names the run): `EE_SCREENS=/out ./gradlew :shared:desktopTest --tests '*TouchScreenshots'`.
- * Also reports whether Add and Generate are reachable without scrolling from a cold start.
+ * Also reports whether Begin and Generate are on screen from a cold start (they always should be: there is no scrolling sheet).
  */
 @OptIn(ExperimentalTestApi::class)
 class TouchScreenshots {
@@ -44,6 +45,12 @@ class TouchScreenshots {
         return GeneratedModel(Mesh(v,c,idx.toIntArray()),null,null,ByteArray(8))
     }
 
+    private fun toBitmap(argb:IntArray,w:Int,h:Int):ImageBitmap = ImageBitmap(w,h).also { b ->
+        val sk=b.asSkiaBitmap();sk.installPixels(sk.imageInfo,
+            ByteArray(w*h*4).also { out -> argb.forEachIndexed { i,p ->
+                out[i*4]=p.toByte();out[i*4+1]=(p shr 8).toByte();out[i*4+2]=(p shr 16).toByte();out[i*4+3]=(p ushr 24).toByte() } },w*4)
+    }
+
     private fun capture(dir:File,name:String,image:ImageBitmap) {
         val data=Image.makeFromBitmap(image.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!
         File(dir,"$name.png").writeBytes(data.bytes)
@@ -59,35 +66,38 @@ class TouchScreenshots {
                     selectForeground={_,_->},learnedAvailable={false},learnedRuntimeIssue={null},learnedInstalled={false},
                     downloadLearned={},selectLearned={_,_->},selectImages={ done -> done(Result.success(photos)) },
                     save={_,_->},saveColabJob={_,_->},importColabResult={},openColab={error("no browser")},authorizeColab={},
-                    bitmap={ v -> ImageBitmap(IMAGE_SIZE,IMAGE_SIZE).also { b ->
-                        val sk=b.asSkiaBitmap();sk.installPixels(sk.imageInfo,
-                            ByteArray(IMAGE_SIZE*IMAGE_SIZE*4).also { out -> v.argb.forEachIndexed { i,p ->
-                                out[i*4]=p.toByte();out[i*4+1]=(p shr 8).toByte();out[i*4+2]=(p shr 16).toByte();out[i*4+3]=(p ushr 24).toByte() } },
-                            IMAGE_SIZE*4) } },
+                    bitmap={ v -> toBitmap(v.argb,IMAGE_SIZE,IMAGE_SIZE) },
                     decodeTexture={ IntArray(0) },desktop=true,
-                    generate={ _,_,_,_ -> ReconstructionSession(model,{ _,_ -> model }) },reshape={ m,_ -> m })
+                    generate={ _,_,_,_ -> ReconstructionSession(model,{ _,_ -> model }) },reshape={ m,_ -> m },
+                    deviceFrame={ argb,w,h -> toBitmap(argb,w,h) })
               }
             }
             waitForIdle()
             fun reachable(label:String)=onAllNodes(hasText(label,substring=true) and hasClickAction()).fetchSemanticsNodes()
                 .isNotEmpty() && runCatching { onAllNodes(hasText(label,substring=true) and hasClickAction())[0].assertIsDisplayed() }.isSuccess
-            println("SHOT $tag $device cold: Add visible=${reachable("Add (0/")} Generate visible=${reachable("Generate")}")
+            println("SHOT $tag $device cold: Begin visible=${reachable("Begin")}")
             capture(dir,"$tag-$device-1-cold",onRoot().captureToImage())
-            onAllNodes(hasText("Add (0/",substring=true) and hasClickAction())[0].also { runCatching { it.performScrollTo() } }.performClick()
+            onAllNodes(hasText("Begin") and hasClickAction())[0].performClick()
             waitForIdle()
             println("SHOT $tag $device with photos: Generate visible=${reachable("Generate")}")
             capture(dir,"$tag-$device-2-photos",onRoot().captureToImage())
             if(generated) {
-                onAllNodes(hasText("Generate") and hasClickAction())[0].also { runCatching { it.performScrollTo() } }.performClick()
-                waitUntil(timeoutMillis=20_000) { onAllNodesWithContentDescription("Generated model").fetchSemanticsNodes().isNotEmpty() }
-                waitForIdle()
+                onAllNodes(hasText("Generate") and hasClickAction())[0].performClick()
+                waitUntil(timeoutMillis=20_000) { onAllNodesWithContentDescription("3D model").fetchSemanticsNodes().isNotEmpty() }
+                waitForIdle(); mainClock.advanceTimeBy(600); waitForIdle()
                 capture(dir,"$tag-$device-3-model",onRoot().captureToImage())
+                onAllNodes(hasContentDescription("Menu") and hasClickAction())[0].performClick()
+                waitForIdle(); mainClock.advanceTimeBy(600); waitForIdle()
+                capture(dir,"$tag-$device-4-menu",onRoot().captureToImage())
             }
         }
     }
 
+    /** Reported as SKIPPED (a JUnit assumption) unless `EE_SCREENS=<dir>` is set; the Gradle test task then runs it uncached. */
     @Test fun render() {
-        val out=System.getenv("EE_SCREENS") ?: return
+        val configured=System.getenv("EE_SCREENS")
+        Assume.assumeTrue("Skipped: set EE_SCREENS=<output dir> to render screenshots (see this class's KDoc)",configured!=null)
+        val out=configured!!
         val dir=File(out).also { it.mkdirs() }
         val tag=System.getenv("EE_SCREENS_TAG") ?: "after"
         scene(dir,tag,"phone",412,892,true)

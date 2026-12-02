@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.sqrt
 import kotlin.test.*
+import org.junit.Assume
 
 /** Model-backed integration test. Native validation builds must run it, while
  * ordinary desktop unit tests remain offline. No private assets or DA3 graph
@@ -80,9 +81,16 @@ class SkinTokensInferenceTest {
      * textured GLB export. A native build must never report a skipped model test
      * as a successful inference. The output is a structural diagnostic, not an
      * anatomical or visual-quality benchmark.
+     *
+     * Opt-in: without the staged native libraries this test is reported as SKIPPED (a JUnit assumption), not passed.
+     * To run it, build the native runtime (`python scripts/build_skintokens.py`, see docs/SKINTOKENS.md) and run
+     * `./gradlew :shared:desktopTest -PskinTokensNativeDir=../build/skintokens/host-install --tests '*SkinTokensInferenceTest*'`.
+     * That property makes the Gradle test task pass `ee.skintokens.smoke.native` and run uncached.
      */
     @Test fun verifiedModelProducesDeformableTexturedRig() {
-        val native = System.getProperty("ee.skintokens.smoke.native") ?: return
+        val configured = System.getProperty("ee.skintokens.smoke.native")
+        Assume.assumeTrue("Skipped: needs -PskinTokensNativeDir=<staged native libraries> (see this test's KDoc)", configured != null)
+        val native = configured!!
         System.setProperty("compose.application.resources.dir", native)
         assertTrue(SkinTokensEngine.available(), "Staged native libraries failed ABI negotiation")
         val folder = Files.createTempDirectory("ee-real-rig-").toFile()

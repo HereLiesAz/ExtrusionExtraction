@@ -25,6 +25,24 @@ class AdaptiveSimplifyTest {
         }
         assertTrue(edges.values.all{it==2})
         assertEquals(2,m.vertices.size-edges.size+m.indices.size/3)
+        assertOutwardOriented(m)
+    }
+    /** Winding, not just counts: every directed edge is used once (neighbouring faces agree on orientation, so no face
+     * was flipped) and the signed volume is positive (the shared orientation is outward, as the fixture's is).
+     */
+    private fun assertOutwardOriented(m:Mesh) {
+        val directed=HashSet<Pair<Int,Int>>()
+        for(i in m.indices.indices step 3) for(j in 0..2) {
+            val a=m.indices[i+j];val b=m.indices[i+(j+1)%3]
+            assertTrue(directed.add(a to b),"edge $a->$b is used twice in the same direction: a face is flipped")
+        }
+        assertTrue(signedVolume(m)>0f,"signed volume ${signedVolume(m)}: the surface is inside out")
+    }
+    private fun signedVolume(m:Mesh):Float {
+        var v=0f
+        for(i in m.indices.indices step 3)
+            v+=m.vertices[m.indices[i]].dot(m.vertices[m.indices[i+1]].cross(m.vertices[m.indices[i+2]]))/6f
+        return v
     }
     @Test fun reducesPlanarDensityPreservingTopologyAndCorners() {
         val original=box();assertClosed(original)
@@ -34,6 +52,8 @@ class AdaptiveSimplifyTest {
         assertTrue(result.vertices.size<original.vertices.size)
         assertTrue(result.vertices.containsAll(listOf(original.vertices[0],original.vertices[4],original.vertices[20],original.vertices[24])))
         assertTrue(result.colors.all{it==Vec3(.4f,.4f,.4f)})
+        // Collapses inside the planar top leave the enclosed volume alone.
+        assertEquals(signedVolume(original),signedVolume(result),signedVolume(original)*.01f)
     }
     @Test fun protectedVertexKeepsItsIncidentTriangles() {
         val original=box();val p=original.vertices[12]
@@ -58,6 +78,27 @@ class AdaptiveSimplifyTest {
     @Test fun displacementLimitPreventsCollapse() {
         val original=box()
         assertSame(original,simplifySurface(original,.0001f))
+    }
+    @Test fun aPassThatCollapsesNothingEndsTheRunInsteadOfRebuildingTablesForNothing() {
+        // The displacement limit forbids every collapse, so pass 1 changes nothing and the other seven could not either.
+        fun checkpoints(passes:Int):Int {
+            var calls=0;val original=box()
+            assertSame(original,simplifySurface(original,maxDisplacement=.0001f,passes=passes){calls++})
+            return calls
+        }
+        val one=checkpoints(1)
+        assertTrue(one>0)
+        assertEquals(one,checkpoints(8),"passes after an empty pass still did their work")
+    }
+    @Test fun onceAPassIsEmptyMorePassesChangeNothing() {
+        val results=(1..8).map { simplifySurface(box(),passes=it) }
+        for(k in 0 until results.size-1) if(results[k].vertices==results[k+1].vertices && results[k].indices.contentEquals(results[k+1].indices)) {
+            for(later in k+1 until results.size) {
+                assertEquals(results[k].vertices,results[later].vertices,"pass count ${later+1} differs from ${k+2}")
+                assertContentEquals(results[k].indices,results[later].indices)
+            }
+        }
+        assertTrue(results.last().indices.size<box().indices.size)
     }
     @Test fun preservesDistinctColorBoundaries() {
         val original=box()

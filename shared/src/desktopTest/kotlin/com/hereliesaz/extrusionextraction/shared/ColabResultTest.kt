@@ -70,7 +70,7 @@ class ColabResultTest {
         DataOutputStream(bytes).use{writeModelPacket(it,GeneratedModel(mesh,null,null,glb))}
         val data=bytes.toByteArray()
         assertContentEquals(byteArrayOf(0,0,0,3,0,0,0,0),data.copyOfRange(0,8))
-        val decoded=readModelPacket(ByteArrayInputStream(data),data.size.toLong())
+        val decoded=readModelPacket(ByteArrayInputStream(data),data.size.toLong(),external=false)
         assertContentEquals(glb,decoded.glb)
         assertTrue(decoded.mesh.indices.contentEquals(intArrayOf(0,1,2)))
     }

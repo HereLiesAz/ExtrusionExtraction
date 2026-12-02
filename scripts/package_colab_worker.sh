@@ -37,7 +37,26 @@ done
 # The bundled runtime supplies Java APIs required by ONNX, PNG decoding and HTTPS.
 "${JAVA_HOME:?JDK 17 required}/bin/jlink" --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.zipfs --strip-debug --no-header-files --no-man-pages --output "$worker/runtime"
 cp docs/MODEL_PROVENANCE.md "$worker/"
+# Licences travel with the worker: the project LICENSE, third-party notices (the bundled ONNX Runtime, SkinTokens/GGML/nlohmann
+# native code, the jlink-ed OpenJDK runtime and the libstdc++/libgcc_s copies) and ONNX Runtime's own ThirdPartyNotices.txt,
+# extracted from the jar it ships in. The native build already installed skintokens-LICENSE/ggml-LICENSE into native/licenses/.
+cp LICENSE THIRD_PARTY_NOTICES.md "$worker/"
+cp -a licenses "$worker/licenses"
+python3 - "$worker" <<'PY'
+import pathlib, sys, zipfile
+worker = pathlib.Path(sys.argv[1])
+jars = sorted((worker / "lib").glob("onnxruntime-*.jar"))
+assert len(jars) == 1, f"expected exactly one onnxruntime jar in the worker, found {jars}"
+with zipfile.ZipFile(jars[0]) as jar:
+    (worker / "licenses" / "onnxruntime-ThirdPartyNotices.txt").write_bytes(jar.read("ThirdPartyNotices.txt"))
+for required in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Azrienoch-OFL.txt", "licenses/Apache-2.0.txt", "licenses/onnxruntime-ThirdPartyNotices.txt"):
+    assert (worker / required).is_file(), f"missing {required} in the worker package"
+PY
 git rev-parse HEAD > "$worker/source-revision.txt"
+# The job format this worker decodes; the notebook refuses a worker whose format it does not speak.
+job_format="$(sed -n 's/^const val COLAB_JOB_FORMAT="\([A-Z0-9]*\)"$/\1/p' shared/src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/ColabJob.kt)"
+[[ "$job_format" =~ ^EEJ[0-9]+$ ]] || { echo "Cannot read COLAB_JOB_FORMAT" >&2; exit 1; }
+printf '%s\n' "$job_format" > "$worker/worker-format.txt"
 cat > "$worker/run" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail

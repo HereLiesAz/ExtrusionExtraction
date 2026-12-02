@@ -3,8 +3,23 @@ package com.hereliesaz.extrusionextraction.shared
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/** A surface and its corresponding four-influence skin after conservative bend refinement. */
-internal data class RefinedSkin(val mesh:Mesh,val rig:Rig,val adjustedVertices:Int,val splitEdges:Int)
+/** A surface and its corresponding four-influence skin after conservative bend refinement. [skipReason] is non-null when
+ * [refineBends] declined to run at all (see [refinementSkipReason]); the input is then returned unchanged. A run that
+ * looked and found nothing to improve has a null [skipReason] and zero [adjustedVertices] and [splitEdges].
+ */
+internal data class RefinedSkin(val mesh:Mesh,val rig:Rig,val adjustedVertices:Int,val splitEdges:Int,
+                                val skipReason:String?=null)
+
+/** Why [refineBends] would not refine this surface and skin, or null if it would. Cheap, so a caller can say so before
+ * a long run instead of announcing work that is not going to happen. The limits avoid large adjacency maps and unbounded
+ * postprocess latency; a single-joint skeleton has no bend to refine.
+ */
+internal fun refinementSkipReason(mesh:Mesh,rig:Rig):String? = when {
+    mesh.vertices.size>50_000 || mesh.indices.size/3>100_000 -> "mesh too large"
+    rig.joints.size>128 -> "too many joints"
+    rig.joints.size==1 -> "single-joint skeleton"
+    else -> null
+}
 
 /**
  * Reduce sampled linear-blend edge strain without moving rest vertices or joints.
@@ -32,9 +47,7 @@ internal fun refineBends(mesh:Mesh,rig:Rig,maxTriangles:Int=Int.MAX_VALUE,
     checkpoint()
     val n=mesh.vertices.size
     val faceCount=mesh.indices.size/3
-    // Avoid allocating large adjacency maps or imposing unbounded postprocess latency.
-    if(n>50_000 || faceCount>100_000 || rig.joints.size>128 || rig.joints.size==1)
-        return RefinedSkin(mesh,rig,0,0)
+    refinementSkipReason(mesh,rig)?.let { return RefinedSkin(mesh,rig,0,0,it) }
     val vertices=mesh.vertices.toMutableList()
     val colors=mesh.colors.toMutableList()
     val weights=ArrayList<FloatArray>(n)

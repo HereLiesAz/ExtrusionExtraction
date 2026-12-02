@@ -25,12 +25,12 @@ buildscript {
 }
 
 plugins {
-    id("com.android.application") version "9.5.3" apply false
+    alias(libs.plugins.android.application) apply false
     // AGP 9 replaces com.android.library + androidTarget() with this single-variant KMP library plugin,
     // and builds Kotlin into the application plugin, so kotlin("android") is gone.
-    id("com.android.kotlin.multiplatform.library") version "9.5.3" apply false
-    kotlin("multiplatform") version "2.4.21" apply false
-    kotlin("jvm") version "2.4.21" apply false
-    id("org.jetbrains.compose") version "1.12.2" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
+    alias(libs.plugins.android.kmp.library) apply false
+    alias(libs.plugins.kotlin.multiplatform) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.compose) apply false
+    alias(libs.plugins.kotlin.compose) apply false
 }

@@ -1,10 +1,21 @@
-pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }
+// Separate build (its own settings): shares the root version catalog and the optional Maven mirror
+// (-PmavenMirror=<url> or EE_MAVEN_MIRROR, tried before Maven Central; see the root settings.gradle.kts).
+pluginManagement {
+    repositories {
+        providers.gradleProperty("mavenMirror").orElse(providers.environmentVariable("EE_MAVEN_MIRROR")).orNull
+            ?.takeIf { it.isNotBlank() }?.let { maven(it) }
+        gradlePluginPortal(); mavenCentral()
+    }
+}
 dependencyResolutionManagement {
+    versionCatalogs { create("libs") { from(files("../gradle/libs.versions.toml")) } }
     // Kotlin/JS registers the Node.js and Yarn download repositories on the project itself, which
     // FAIL_ON_PROJECT_REPOS rejects ("repository ... was added by unknown code"). PREFER_SETTINGS ignores
     // project repositories, so the same two distributions are declared here instead, with the same layouts.
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
+        providers.gradleProperty("mavenMirror").orElse(providers.environmentVariable("EE_MAVEN_MIRROR")).orNull
+            ?.takeIf { it.isNotBlank() }?.let { maven(it) }
         mavenCentral()
         exclusiveContent {
             forRepository {

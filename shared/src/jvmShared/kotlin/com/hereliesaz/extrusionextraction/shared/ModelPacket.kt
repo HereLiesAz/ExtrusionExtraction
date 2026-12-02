@@ -6,8 +6,9 @@ import java.io.InputStream
 import java.io.EOFException
 
 /** Shared binary model payload for the private desktop IPC and versioned Colab result envelope.
- * A baked normal map rides after the GLB as an optional trailer, so packets without one (every
- * Colab result) keep their exact layout. Only the private desktop IPC reads the trailer.
+ * A baked normal map rides after the GLB as an optional trailer, so packets without one keep their exact
+ * layout. Only the private desktop IPC reads the trailer; the Colab (EER1) importers reject it, so
+ * every Colab result must be written through [writeColabModelPacket], which strips the map first.
  */
 fun writeModelPacket(out:DataOutputStream,model:GeneratedModel) {
     fun ints(values:IntArray) { out.writeInt(values.size);values.forEach(out::writeInt) }
@@ -34,6 +35,21 @@ fun writeModelPacket(out:DataOutputStream,model:GeneratedModel) {
     atlas?.normalPng?.let(::bytes)
 }
 
+/** The EER1 form of a model: no normal map. The importers accept exactly one GLB shape (POSITION, NORMAL,
+ * TEXCOORD_0, no TANGENT or normalTexture) and require it to equal what they re-export from the preview
+ * data, so the map is removed from the atlas and the GLB is written again without it. A model with no
+ * normal map is returned unchanged. The standalone GLB files a worker publishes keep their map.
+ */
+fun withoutNormalMap(model:GeneratedModel):GeneratedModel {
+    val atlas=model.atlas ?: return model
+    if(atlas.normalPng==null) return model
+    val plain=TextureAtlas(atlas.uv,atlas.png,atlas.size)
+    return GeneratedModel(model.mesh,model.rig,plain,writeGlb(model.mesh,model.rig,plain))
+}
+
+/** Write a packet in the form a Colab result carries: [writeModelPacket] of [withoutNormalMap]. */
+fun writeColabModelPacket(out:DataOutputStream,model:GeneratedModel) = writeModelPacket(out,withoutNormalMap(model))
+
 /** A length-limited view of a stream, without closing or consuming the next packet. */
 private class PacketInput(private val source:InputStream,var remaining:Long):InputStream() {
     override fun read():Int {
@@ -53,8 +69,11 @@ private class PacketInput(private val source:InputStream,var remaining:Long):Inp
     }
 }
 
-/** Keep the desktop IPC stream and exact JVM GLB verification contract. */
-fun readModelPacket(source:InputStream,length:Long,external:Boolean=false):GeneratedModel {
+/** Keep the desktop IPC stream and exact JVM GLB verification contract. [external] has no default: true applies the
+ * allocation and content bounds for an untrusted packet, false is for same-version private IPC only, and a caller must
+ * say which it is reading.
+ */
+fun readModelPacket(source:InputStream,length:Long,external:Boolean):GeneratedModel {
     require(length>0)
     val bounded=PacketInput(source,length)
     val input=DataInputStream(bounded)

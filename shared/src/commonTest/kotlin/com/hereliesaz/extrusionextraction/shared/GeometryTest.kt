@@ -29,4 +29,43 @@ class GeometryTest {
             floatArrayOf(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f))
         assertFailsWith<IllegalArgumentException> { fuse(List(4){view},32) }
     }
+
+    // --- fuse's grid bounds ---
+    @Test fun trimmedBoundsIgnoreTheExtremeOnePercentAtEachEnd() {
+        val values=List(1000){it.toFloat()}.shuffled(kotlin.random.Random(3))
+        assertEquals(10f to 989f,trimmedBounds(values))
+    }
+    @Test fun trimmedBoundsExcludeOnePercentOfStraysAtEachEndButNotOneMore() {
+        // 1000 values: the bounds are sorted positions 10 and 989, so ten strays per end are ignored and an eleventh is not.
+        val body=List(980){it/980f}
+        val low=body+List(10){-1000f}+List(10){1000f}
+        assertEquals(0f to 979/980f,trimmedBounds(low))
+        val oneTooMany=List(979){it/980f}+List(11){1000f}+List(10){-1000f}
+        assertEquals(1000,oneTooMany.size)
+        assertEquals(0f to 1000f,trimmedBounds(oneTooMany))
+    }
+    @Test fun trimmedBoundsAreTheMinimumAndMaximumBelowOneHundredValues() {
+        assertEquals(0f to 98f,trimmedBounds(List(99){it.toFloat()}.shuffled(kotlin.random.Random(1))))
+        assertEquals(2f to 9f,trimmedBounds(listOf(9f,2f,5f)))
+        assertEquals(4f to 4f,trimmedBounds(listOf(4f)))
+    }
+
+    // --- floating-fragment removal ---
+    /** A connected strip of [faces] triangles over fresh vertices starting at [base]. */
+    private fun strip(base:Int,faces:Int)=(0 until faces).flatMap { listOf(base+it,base+it+1,base+it+2) }
+    @Test fun aComponentIsDroppedAtTheFragmentLimitAndKeptOneFaceAbove() {
+        val largest=1000
+        val limit=(largest*FUSION_MIN_FRAGMENT_FRACTION).toInt()
+        assertTrue(limit>=2,"fixture must put the boundary above 1 face")
+        val big=strip(0,largest);val atLimit=strip(2000,limit);val above=strip(4000,limit+1)
+        val (kept,triangles)=dropFloatingFragments(6000,(big+atLimit+above).toIntArray())
+        assertEquals(largest+limit+1,triangles.size/3,"the component of $limit faces goes, the one of ${limit+1} stays")
+        assertTrue(kept.none { it in 2000..3999 },"vertices of the dropped component were kept")
+        assertTrue(kept.any { it in 4000..5999 })
+        assertTrue(triangles.all { it in kept.indices })
+    }
+    @Test fun aMeshWhoseLargestPartIsUnderOneHundredFacesDropsNothing() {
+        val (_,triangles)=dropFloatingFragments(300,(strip(0,99)+strip(100,1)).toIntArray())
+        assertEquals(100,triangles.size/3)
+    }
 }
