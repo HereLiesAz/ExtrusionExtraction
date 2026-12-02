@@ -86,4 +86,30 @@ class BendRefinementTest {
     @Test fun cancellationIsNotSwallowed() {
         assertFailsWith<IllegalStateException>{refineBends(mesh,rig(List(4){.5f})){error("cancel")}}
     }
+
+    // --- skipped runs say so ---
+    private fun chain(count:Int)=List(count) { Joint("j$it",if(it==0) -1 else it-1,Vec3(0f,0f,0f)) }
+    @Test fun aSurfaceOverTheSizeLimitIsReportedAsSkippedNotRefined() {
+        val n=50_001
+        val v=List(n) { Vec3((it%100).toFloat(),(it/100%100).toFloat(),(it/10_000).toFloat()) }
+        val big=Mesh(v,List(n){Vec3(.2f,.4f,.6f)},intArrayOf(0,1,2))
+        val bound=Rig(joints,IntArray(n*4){if(it%4==1)1 else 0},FloatArray(n*4){if(it%4<2) .5f else 0f})
+        val result=refineBends(big,bound)
+        assertEquals("mesh too large",result.skipReason)
+        assertEquals("mesh too large",refinementSkipReason(big,bound))
+        assertSame(big,result.mesh);assertSame(bound,result.rig)
+    }
+    @Test fun tooManyJointsAndASingleJointAreReportedAsSkipped() {
+        fun skin(js:List<Joint>)=Rig(js,IntArray(16){if(it%4==1)1 else 0},FloatArray(16){if(it%4<2) .5f else 0f})
+        assertEquals("too many joints",refineBends(mesh,skin(chain(129))).skipReason)
+        assertEquals("single-joint skeleton",refinementSkipReason(mesh,Rig(chain(1),IntArray(16),FloatArray(16){if(it%4==0) 1f else 0f})))
+        assertNull(refinementSkipReason(mesh,skin(chain(128))))
+    }
+    @Test fun aRunThatFindsNothingToImproveIsNotReportedAsSkipped() {
+        val rigid=rig(List(4){1f})
+        val result=refineBends(mesh,rigid)
+        assertNull(result.skipReason)
+        assertEquals(0,result.adjustedVertices)
+        assertNull(refineBends(mesh,rig(listOf(.1f,.1f,.1f,.25f)),maxTriangles=4).skipReason)
+    }
 }
