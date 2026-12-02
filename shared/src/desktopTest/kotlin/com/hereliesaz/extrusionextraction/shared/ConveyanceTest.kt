@@ -95,6 +95,13 @@ class ConveyanceTest {
         assertEquals(emptyList(),offenders)
     }
 
+    /** The sheet's motion is a declared grammar meaning, not a raw spring. */
+    @Test fun sheetMotionComesFromTheGrammar() {
+        val sheet=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/ui/DetentSheet.kt").readText()
+        assertTrue("LocalConveyGrammar.current[\"reveal\"]" in sheet)
+        assertEquals(0,Regex("""\b(spring|tween)\(""").findAll(sheet).count(),"raw animation spec in DetentSheet")
+    }
+
     /** The headline acts are convey offers, and exactly one Hero is declared (a second makes convey throw on desktop). */
     @Test fun headlineActsAreConveyOffersWithOneHero() {
         val app=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/App.kt").readText()

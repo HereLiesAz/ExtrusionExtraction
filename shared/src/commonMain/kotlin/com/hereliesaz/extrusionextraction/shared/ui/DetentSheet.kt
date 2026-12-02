@@ -1,8 +1,6 @@
 package com.hereliesaz.extrusionextraction.shared
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -22,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import compose.conveyance.LocalConveyGrammar
 import kotlinx.coroutines.launch
 
 /** Bottom sheet with discrete detents: the peek (exactly the handle and [header]), then each of [expanded].
@@ -37,8 +36,10 @@ internal fun DetentSheet(expanded:List<Dp>,detent:Int,onDetent:(Int)->Unit,onHei
     var headerPx by remember { mutableStateOf(0) }
     val px=listOf(with(density){ Touch.handle.toPx() }+headerPx)+expanded.map { with(density){ it.toPx() } }
     val scope=rememberCoroutineScope()
+    // The sheet's motion means "reveal": it is declared once in the grammar, not tuned here.
+    val reveal=LocalConveyGrammar.current["reveal"]
     val height=remember { Animatable(px[detent.coerceIn(px.indices)]) }
-    LaunchedEffect(detent,px) { height.animateTo(px[detent.coerceIn(px.indices)],spring(stiffness=Spring.StiffnessMediumLow)) }
+    LaunchedEffect(detent,px) { height.animateTo(px[detent.coerceIn(px.indices)],reveal) }
     // The state is remembered once, so it must read the current detent heights (the peek grows once the header is measured).
     val bounds by rememberUpdatedState(px)
     val drag=rememberDraggableState { delta ->
@@ -52,7 +53,7 @@ internal fun DetentSheet(expanded:List<Dp>,detent:Int,onDetent:(Int)->Unit,onHei
             Column(Modifier.draggable(drag,Orientation.Vertical,onDragStopped={ velocity ->
                 val target=snapDetent(height.value,-velocity,px)
                 onDetent(target)
-                height.animateTo(px[target],spring(stiffness=Spring.StiffnessMediumLow))
+                height.animateTo(px[target],reveal)
             })) {
                 Box(Modifier.fillMaxWidth().height(Touch.handle)
                     .clickable(role=Role.Button,onClickLabel="Expand or collapse panel"){ onDetent(if(detent==0) 1 else 0) },

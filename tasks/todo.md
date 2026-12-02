@@ -235,5 +235,5 @@ Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.
 - [x] 5. `ConveyanceTest`; touch test still 0 of 37 and 0 of 36 under 48dp
 - [x] 6. Photo removal: `ConveyReversal` residue in place of the status-line Undo (restore on tap, final after 4 s; tested)
 - [ ] 7. Remaining `enabled=` controls under Advanced and Colab: gates and offers, or removal where the state is a fact not an act
-- [ ] 8. Sheet and fling motion declared through the convey grammar instead of raw springs
+- [x] 8. Sheet motion declared through the convey grammar (`reveal`) instead of raw springs; tested. Fling inertia is physics (`decayedVelocity`), not a meaning, and stays as is
 - [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)
