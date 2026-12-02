@@ -90,7 +90,7 @@ internal fun readSnapshot(input:DataInputStream):WorkspaceSnapshot {
         val length=input.readLong()
         require(length in 1..MAX_PACKET_BYTES) { "Bad model size." }
         val packet=ByteArray(length.toInt()).also(input::readFully)
-        variants[mode]=readModelPacket(ByteArrayInputStream(packet),length)
+        variants[mode]=readModelPacket(ByteArrayInputStream(packet),length,external=false) // our own private-format snapshot
     }
     return WorkspaceSnapshot(images,selected,cells,outline,smoothing,variants,active,colab,stale)
 }

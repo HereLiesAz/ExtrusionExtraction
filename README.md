@@ -57,3 +57,7 @@ The current reconstruction pipeline implements local neural foreground segmentat
 DA3-BASE: [Depth Anything 3](https://github.com/ByteDance-Seed/Depth-Anything-3), Apache-2.0. Four-view ONNX export: [Heliosoph](https://huggingface.co/Heliosoph/da3-base-4view-onnx), Apache-2.0. ONNX Runtime: MIT. Model weights are downloaded separately from their pinned sources.
 
 See [architecture](docs/ARCHITECTURE.md).
+
+## Licence
+
+Apache License 2.0; see [LICENSE](LICENSE). Third-party components and their licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
