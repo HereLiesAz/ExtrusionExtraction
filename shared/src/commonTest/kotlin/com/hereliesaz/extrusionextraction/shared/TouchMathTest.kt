@@ -54,17 +54,8 @@ class TouchMathTest {
         assertEquals(3,reorderTarget(3,40f,100f,5),"less than half a slot stays put")
     }
 
-    @Test fun sheetSnapsByPositionAndFlick() {
-        val h=listOf(150f,500f,900f)
-        assertEquals(1,snapDetent(480f,0f,h))
-        assertEquals(0,snapDetent(300f,0f,h))
-        assertEquals(2,snapDetent(500f,3000f,h),"upward flick from half goes full")
-        assertEquals(0,snapDetent(500f,-3000f,h),"downward flick from half goes to peek")
-        assertEquals(1,snapDetent(500f,100f,h),"slow release stays")
-    }
-
     @Test fun swipeDismissNeedsEnoughTravelEitherWay() {
-        assertFalse(swipeDismisses(30f,100f));assertTrue(swipeDismisses(46f,100f));assertTrue(swipeDismisses(-60f,100f))
+        assertFalse(swipeDismisses(30f,100f));assertFalse(swipeDismisses(60f,100f),"a pull must travel most of a frame");assertTrue(swipeDismisses(81f,100f));assertTrue(swipeDismisses(-90f,100f))
         assertFalse(swipeDismisses(500f,0f))
     }
 

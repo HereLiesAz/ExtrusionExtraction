@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -14,8 +16,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The app follows the Conveyance standard through the convey library: a blocked act resists and escorts instead of
- * going grey, the wait is a deformation of the element rather than a spinner, and nothing narrates its own gestures.
+/** The app follows the Conveyance standard through the convey library: a blocked act resists instead of going grey,
+ * the wait is a deformation of the element rather than a spinner, a removal leaves its reversal in place, and nothing
+ * narrates its own gestures.
  */
 @OptIn(ExperimentalTestApi::class)
 class ConveyanceTest {
@@ -30,110 +33,134 @@ class ConveyanceTest {
         bitmap={ ImageBitmap(8,8) },decodeTexture={ IntArray(0) },desktop=true,
         generate={ _,_,_,_ -> generated++;error("not reached in these tests") },reshape={ model,_ -> model })
 
-    private val sheetHandle=SemanticsMatcher("sheet handle") { it.config.getOrNull(SemanticsActions.OnClick)?.label=="Expand or collapse panel" }
-
-    /** Generate with too few photos must not run; it escorts to Add and opens the sheet if it was collapsed. */
-    @Test fun blockedGenerateEscortsToAddInsteadOfDoingNothing() = runComposeUiTest {
-        generated=0
-        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
-        onNode(sheetHandle).performClick(); waitForIdle()                       // collapse to the peek
-        onNode(hasText("Add (0/",substring=true)).assertIsNotDisplayed()
-        onNode(hasText("Generate") and hasClickAction()).performClick()
-        waitUntil(timeoutMillis=5_000) { onAllNodes(hasText("Add (0/",substring=true) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
-        waitForIdle()
-        onNode(hasText("Add (0/",substring=true)).assertIsDisplayed()
-        assertEquals(0,generated,"a blocked Generate must not run")
-    }
-
-    /** Export has no model to save; it escorts to Generate, the act that produces one. */
-    @Test fun exportWithoutModelEscortsToGenerate() = runComposeUiTest {
-        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
-        onNode(hasText("Export GLB") and hasClickAction()).performClick()
-        waitUntil(timeoutMillis=5_000) { onAllNodes(hasText("Generate") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    /** Neither blocked act is rendered disabled: both stay live and answer to a press. */
-    @Test fun blockedActsAreNeverDisabled() = runComposeUiTest {
-        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
-        onNode(hasText("Generate") and hasClickAction()).assertIsEnabled()
-        onNode(hasText("Export GLB") and hasClickAction()).assertIsEnabled()
-    }
-
     private fun image(name:String)=ViewImage(name,IntArray(IMAGE_SIZE*IMAGE_SIZE){0xff808080.toInt()})
-    private val removeFront=SemanticsMatcher("remove front") { it.config.getOrNull(SemanticsActions.OnClick)?.label=="Remove front" }
+    private val four=listOf("front","left","back","right").map(::image)
+    private fun hero(label:String)=hasText(label) and hasClickAction()
 
-    /** A removed photo collapses in place into a tappable residue (no confirm dialog, no status-line undo); tapping restores it. */
+    /** With nothing loaded the one act is Begin; it is live (never disabled), and it is the only act on the screen. */
+    @Test fun emptyStageOffersOnlyBegin() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
+        onNode(hero("Begin")).assertIsEnabled()
+        onAllNodes(hasText("Generate")).assertCountEquals(0)
+        onAllNodes(hasText("Export")).assertCountEquals(0)
+        onAllNodes(hasContentDescription("Rig")).assertCountEquals(0)
+        onAllNodes(hasContentDescription("Surface")).assertCountEquals(0)
+    }
+
+    /** Begin adds the photographs, and the same Hero becomes Generate: one act that follows the state of the work. */
+    @Test fun beginBecomesGenerateOnceThereAreFourPhotographs() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(four) } }
+        onNode(hero("Begin")).performClick(); waitForIdle()
+        onNode(hero("Generate")).assertIsEnabled()
+        onAllNodes(hasText("Begin")).assertCountEquals(0)
+    }
+
+    /** Short of four, the Hero says how many are missing and pressing it adds more. */
+    @Test fun heroSaysHowManyPhotographsAreMissing() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(four.take(3)) } }
+        onNode(hero("Begin")).performClick(); waitForIdle()
+        onNode(hero("Add 1 more")).assertIsEnabled()
+        assertEquals(0,generated,"Generate must not run with too few photographs")
+    }
+
+    private fun frame(index:Int)=hasContentDescription("Reference ${index+1} of",substring=true)
+    private fun custom(node:SemanticsNode,label:String)=node.config[SemanticsActions.CustomActions].first { it.label==label }
+
+    /** A removed photo leaves a tappable residue in place (no confirm dialog, no status-line undo); tapping restores it. */
     @Test fun removedPhotoLeavesAReversibleResidueInPlace() = runComposeUiTest {
-        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(listOf("front","left","back","right").map(::image)) } }
-        onNode(hasText("Add (0/",substring=true) and hasClickAction()).performScrollTo().performClick(); waitForIdle()
-        onNode(removeFront).performScrollTo().performClick(); waitForIdle()
-        onNode(hasText("Add (3/",substring=true)).assertExists()
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(four) } }
+        onNode(hero("Begin")).performClick(); waitForIdle()
+        val node=onAllNodes(frame(0))[0].fetchSemanticsNode()
+        runOnUiThread { custom(node,"Remove").action() }; waitForIdle()
+        onAllNodes(frame(0)).assertCountEquals(3)
         val residue=onNode(hasContentDescription("Restore front"))
-        residue.performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        residue.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         residue.performClick(); waitForIdle()
-        onNode(hasText("Add (4/",substring=true)).assertExists()
         onAllNodes(hasContentDescription("Restore front")).assertCountEquals(0)
+        onNode(hero("Generate")).assertExists()
     }
 
     /** Left alone, the residue lets go and the removal stands. */
     @Test fun residueLetsGoAfterItsWindow() = runComposeUiTest {
-        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(listOf("front","left","back","right").map(::image)) } }
-        onNode(hasText("Add (0/",substring=true) and hasClickAction()).performScrollTo().performClick(); waitForIdle()
-        onNode(removeFront).performScrollTo().performClick(); waitForIdle()
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(four) } }
+        onNode(hero("Begin")).performClick(); waitForIdle()
+        val node=onAllNodes(frame(0))[0].fetchSemanticsNode()
+        runOnUiThread { custom(node,"Remove").action() }; waitForIdle()
         onAllNodes(hasContentDescription("Restore front")).assertCountEquals(1)
-        mainClock.advanceTimeBy(6_000); waitForIdle()
+        mainClock.advanceTimeBy(REMOVAL_WINDOW_MILLIS+2_000); waitForIdle()
         onAllNodes(hasContentDescription("Restore front")).assertCountEquals(0)
-        onNode(hasText("Add (3/",substring=true)).assertExists()
+        onNode(hero("Add 1 more")).assertExists()
     }
+
+    /** Every frame can be moved and removed without a gesture: the actions are published for assistive tech. */
+    @Test fun frameActionsArePublishedWithoutGestures() = runComposeUiTest {
+        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(four) } }
+        onNode(hero("Begin")).performClick(); waitForIdle()
+        val labels=onAllNodes(frame(1))[0].fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
+        assertEquals(listOf("Move earlier","Move later","Remove"),labels)
+        val first=onAllNodes(frame(0))[0].fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
+        assertEquals(listOf("Move later","Remove"),first,"the first frame cannot move earlier")
+    }
+
+    private val root=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared")
+    /** Every file that draws the app. A new composable file is added here or the conformance tests below miss it. */
+    private val uiFiles get()=listOf(File(root,"App.kt"))+File(root,"ui").listFiles { f -> f.extension=="kt" }!!.sorted()
 
     /** Spinners, progress bars and dialogs are replaced by deformation and in-place reversal; narrated gestures are gone. */
     @Test fun sourceHasNoSpinnersDialogsOrNarratedGestures() {
-        val root=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared")
         val banned=Regex("""(CircularProgressIndicator|LinearProgressIndicator|AlertDialog|Snackbar|pinch zooms|double-tap resets|drag rotates)""")
-        val offenders=listOf(File(root,"App.kt"),File(root,"ui/PhotoStrip.kt"),File(root,"ui/Preview.kt"),File(root,"ui/DetentSheet.kt"))
-            .flatMap { f -> f.readLines().withIndex().filter { banned.containsMatchIn(it.value) }.map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
+        val offenders=uiFiles.flatMap { f -> f.readLines().withIndex().filter { banned.containsMatchIn(it.value) }.map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
         assertEquals(emptyList(),offenders)
     }
 
     /** Nothing is ever disabled: a control either answers, escorts, or is not drawn. */
     @Test fun noControlIsEverDisabled() {
-        val root=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared")
-        val offenders=listOf("App.kt","ui/Touch.kt","ui/Act.kt","ui/PhotoStrip.kt").map { File(root,it) }
-            .flatMap { f -> f.readLines().withIndex()
-                .filter { Regex("""\benabled\s*=""").containsMatchIn(it.value) }
-                .map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
+        val offenders=uiFiles.flatMap { f -> f.readLines().withIndex()
+            .filter { Regex("""\benabled\s*=\s*(?!true\b)""").containsMatchIn(it.value) }
+            .map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
         assertEquals(emptyList(),offenders)
     }
 
-    /** Export Colab job needs reference photos; with none it escorts to Add instead of exporting. */
-    @Test fun gatedColabExportEscortsToAdd() = runComposeUiTest {
-        setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
-        onNode(hasText("Advanced",substring=true) and hasClickAction()).performScrollTo().performClick(); waitForIdle()
-        val export=onNode(hasText("Export Colab job") and hasClickAction())
-        export.performScrollTo().assertIsEnabled().performClick()
-        waitUntil(timeoutMillis=5_000) { onAllNodes(hasText("Add (0/",substring=true) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    /** A control for something that does not exist is not drawn: no model means no Surface slider, no rig, no Rig chip. */
+    /** A control for something that does not exist is not drawn: no model means no Surface slider, no rig, no layers. */
     @Test fun inapplicableControlsAreAbsent() = runComposeUiTest {
         setContent { Box(Modifier.size(412.dp,892.dp)) { TestApp(emptyList()) } }
-        onAllNodes(hasText("Surface")).assertCountEquals(0)
-        onAllNodes(hasText("Rig")).assertCountEquals(0)
-        onAllNodes(hasText("Play") or hasText("Pause")).assertCountEquals(0)
+        onAllNodes(hasContentDescription("Surface")).assertCountEquals(0)
+        onAllNodes(hasContentDescription("Rig")).assertCountEquals(0)
+        onAllNodes(hasContentDescription("Colour")).assertCountEquals(0)
+        onAllNodes(hasContentDescription("Wireframe")).assertCountEquals(0)
     }
 
-    /** The sheet's motion is a declared grammar meaning, not a raw spring. */
-    @Test fun sheetMotionComesFromTheGrammar() {
-        val sheet=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/ui/DetentSheet.kt").readText()
-        assertTrue("LocalConveyGrammar.current[\"reveal\"]" in sheet)
-        assertEquals(0,Regex("""\b(spring|tween)\(""").findAll(sheet).count(),"raw animation spec in DetentSheet")
+    /** Motion is a declared grammar meaning, never a raw spec: the only place a spec is written is the grammar itself. */
+    @Test fun motionComesFromTheGrammar() {
+        val raw=Regex("""(?<![A-Za-z.])(spring|tween|keyframes|snap|infiniteRepeatable)\(""")
+        val implicit=Regex("""\b(animate[A-Za-z]*AsState|rememberInfiniteTransition|AnimatedVisibility|Crossfade|animateContentSize)\b""")
+        val offenders=uiFiles.filter { it.name!="Theme.kt" }.flatMap { f -> f.readLines().withIndex()
+            .filter { (raw.containsMatchIn(it.value) || implicit.containsMatchIn(it.value)) && !it.value.trimStart().startsWith("import") && !it.value.trimStart().startsWith("*") }
+            .map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
+        assertEquals(emptyList(),offenders)
     }
 
-    /** The headline acts are convey offers, and exactly one Hero is declared (a second makes convey throw on desktop). */
+    /** Every meaning the app asks the grammar for is one it declares (the grammar errors on an unknown name at runtime). */
+    @Test fun everyRequestedMeaningIsDeclared() {
+        val asked=uiFiles.flatMap { f -> Regex("""EeMotion\.([A-Z_]+)""").findAll(f.readText()).map { it.groupValues[1] }.toList() }.toSet()
+        val declared=EeMotion::class.java.declaredFields.map { it.name }.toSet()
+        assertTrue(declared.containsAll(asked),"undeclared: ${asked-declared}")
+        assertEquals(8,EeMotion.vocabulary.size)
+        assertEquals(EeMotion.vocabulary.size,EeMotion.vocabulary.toSet().size)
+    }
+
+    /** The headline acts are convey offers; exactly one Hero is declared (a second makes convey throw on desktop). */
     @Test fun headlineActsAreConveyOffersWithOneHero() {
-        val app=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared/App.kt").readText()
-        assertTrue(Regex("""ConveyOffer\(purpose=""").findAll(app).count()>=2,"Generate and Export must be ConveyOffer")
-        assertEquals(1,Regex("""ConveyWeight\.Hero""").findAll(app).count(),"exactly one Hero")
-        assertTrue("ConveySystem {" in app,"the surface must be inside ConveySystem")
+        val all=uiFiles.joinToString("\n") { it.readText() }
+        assertEquals(1,Regex("""ConveyWeight\.Hero""").findAll(all).count(),"exactly one Hero")
+        assertTrue("ConveyMigration(" in File(root,"App.kt").readText(),"the Hero migrates from empty to corner")
+        assertTrue("EeTheme" in File(root,"App.kt").readText(),"the surface must be inside the app theme, which installs ConveySystem")
+    }
+
+    /** The app's own design tokens are used: no raw hex colour literal outside the palette. */
+    @Test fun noColourLiteralsOutsideThePalette() {
+        val offenders=uiFiles.filter { it.name!="Theme.kt" }.flatMap { f -> f.readLines().withIndex()
+            .filter { Regex("""Color\(0x""").containsMatchIn(it.value) }.map { "${f.name}:${it.index+1}: ${it.value.trim()}" } }
+        assertEquals(emptyList(),offenders)
     }
 }

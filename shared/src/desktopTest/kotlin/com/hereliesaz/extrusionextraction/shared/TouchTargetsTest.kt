@@ -17,7 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Every interactive node, with references loaded, a generated model showing and Advanced open, must be at least
+/** Every interactive node, with references loaded, a generated model showing and the menu open, must be at least
  * 48dp in both dimensions on a phone-sized and a tablet-sized window. The Colab pairing controls that only appear
  * after Google authorization are not composed here; they use the same wrappers, which the source guard enforces.
  */
@@ -45,37 +45,34 @@ class TouchTargetsTest {
     private fun measure(width:Int,height:Int):List<Triple<String,Float,Float>> {
         val found=mutableListOf<Triple<String,Float,Float>>()
         runComposeUiTest {
-            setContent {
-                val density=LocalDensity.current
-                Box(Modifier.size(width.dp,height.dp)) { TestApp(listOf("front","left","back","right").map(::image)) }
-            }
-            onNode(hasText("Add (0/",substring=true) and hasClickAction()).performScrollTo().performClick()
+            setContent { Box(Modifier.size(width.dp,height.dp)) { TestApp(listOf("front","left","back","right").map(::image)) } }
+            onNode(hasText("Begin") and hasClickAction()).performClick()
             waitForIdle()
             onNode(hasText("Generate") and hasClickAction()).performClick()
-            waitUntil(timeoutMillis=20_000) { onAllNodesWithContentDescription("Generated model").fetchSemanticsNodes().isNotEmpty() }
-            // A generated model collapses the sheet to its peek; reopen it so the controls below can be scrolled to.
-            val handle=SemanticsMatcher("sheet handle") { it.config.getOrNull(SemanticsActions.OnClick)?.label=="Expand or collapse panel" }
-            if(onAllNodes(handle).fetchSemanticsNodes().isNotEmpty()) { onNode(handle).performClick();waitForIdle() }
-            onNode(hasText("Advanced",substring=true) and hasClickAction()).performScrollTo().performClick()
-            waitForIdle()
+            waitUntil(timeoutMillis=20_000) { onAllNodesWithContentDescription("3D model").fetchSemanticsNodes().isNotEmpty() }
             fun describe(n:SemanticsNode):String =
                 n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text }
                     ?: n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.joinToString()
                     ?: "#${n.id}"
-            val count=onAllNodes(interactive).fetchSemanticsNodes().size
-            for(i in 0 until count) {
-                // Scroll each control into view first: clipped nodes report empty touch bounds.
-                val target=onAllNodes(interactive)[i]
-                runCatching { target.performScrollTo() }
-                waitForIdle()
-                val node=target.fetchSemanticsNode()
-                // Touch bounds are the area Compose actually hit-tests, including the Material minimum expansion.
-                // Clipped or disabled nodes can report empty bounds, so the laid-out size is the floor.
-                val b=node.touchBoundsInRoot
-                val w=if(b.isEmpty) node.size.width.toFloat() else minOf(b.width,node.size.width.toFloat())
-                val h=if(b.isEmpty) node.size.height.toFloat() else minOf(b.height,node.size.height.toFloat())
-                found+=Triple(describe(node),w,h)
+            fun sweep() {
+                val count=onAllNodes(interactive).fetchSemanticsNodes().size
+                for(i in 0 until count) {
+                    val target=onAllNodes(interactive)[i]
+                    runCatching { target.performScrollTo() }
+                    waitForIdle()
+                    val node=target.fetchSemanticsNode()
+                    // Touch bounds are the area Compose actually hit-tests; clipped nodes can report empty bounds, so the
+                    // laid-out size is the floor.
+                    val b=node.touchBoundsInRoot
+                    val w=if(b.isEmpty) node.size.width.toFloat() else minOf(b.width,node.size.width.toFloat())
+                    val h=if(b.isEmpty) node.size.height.toFloat() else minOf(b.height,node.size.height.toFloat())
+                    found+=Triple(describe(node),w,h)
+                }
             }
+            sweep()                                                   // the stage: layers, strip, Hero
+            onNode(hasContentDescription("Menu") and hasClickAction()).performClick()
+            waitForIdle()
+            sweep()                                                   // the menu on top of it
         }
         return found
     }
@@ -86,9 +83,9 @@ class TouchTargetsTest {
             println("TOUCH $w x $h: ${nodes.size} interactive controls ${nodes.map { it.first }}")
             val small=nodes.filter { minOf(it.second,it.third)<48f-.5f }
             println("TOUCH $w x $h: below 48dp -> ${small.map { "${it.first} ${it.second}x${it.third}" }}")
-            assertTrue(nodes.any { it.first=="Surface" } && nodes.any { it.first=="Texture" },"preview chips must be measured")
-            assertTrue(nodes.none { it.first=="Rig" },"a model without a rig has no Rig chip")
-            assertTrue(nodes.size>30,"expected the full control set, found ${nodes.size}")
+            assertTrue(nodes.any { it.first=="Surface" } && nodes.any { it.first=="Colour" },"stage layers must be measured")
+            assertTrue(nodes.none { it.first=="Rig" },"a model without a rig has no Rig toggle")
+            assertTrue(nodes.size>12,"expected the full control set, found ${nodes.size}")
             assertEquals(emptyList(),small,"controls under 48dp at ${w}x$h")
         }
     }
@@ -97,7 +94,7 @@ class TouchTargetsTest {
     @Test fun appUsesTouchWrappersForEveryControl() {
         val root=File("src/commonMain/kotlin/com/hereliesaz/extrusionextraction/shared")
         val raw=Regex("""(?<![A-Za-z.])(Button|OutlinedButton|TextButton|FilterChip|Checkbox|Switch|Slider|IconButton)\(""")
-        val offenders=listOf(File(root,"App.kt"),File(root,"ui/PhotoStrip.kt")).flatMap { f ->
+        val offenders=(listOf(File(root,"App.kt"))+File(root,"ui").listFiles { f -> f.extension=="kt" }!!.sorted()).filter { it.name!="Touch.kt" }.flatMap { f ->
             f.readLines().withIndex().filter { raw.containsMatchIn(it.value) }.map { "${f.name}:${it.index+1}: ${it.value.trim()}" }
         }
         assertEquals(emptyList(),offenders)

@@ -49,17 +49,8 @@ internal fun reorderTarget(from:Int,offset:Float,extent:Float,count:Int):Int {
     return (from+(offset/extent).roundToInt()).coerceIn(0,count-1)
 }
 
-/** Detent chosen when a sheet is released: the nearest detent to where its velocity carries it.
- * [heights] are the detent heights in pixels (any order); [velocity] is height change per second (up positive).
- */
-internal fun snapDetent(height:Float,velocity:Float,heights:List<Float>,lookahead:Float=.18f):Int {
-    require(heights.isNotEmpty())
-    val projected=height+velocity*lookahead
-    return heights.indices.minByOrNull { abs(heights[it]-projected) }!!
-}
-
-/** Swipe past this fraction of a thumbnail's width to dismiss it. */
-internal const val DISMISS_FRACTION = .45f
+/** Pull a frame up by this fraction of its own height to remove it; less is a stray drag and springs back. */
+internal const val DISMISS_FRACTION = .8f
 
 internal fun swipeDismisses(offset:Float,extent:Float)=extent>0f && abs(offset)>=extent*DISMISS_FRACTION
 
