@@ -215,7 +215,13 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     val buildVariant:suspend (RigMode,(String)->Unit)->GeneratedModel={ rig, progress ->
         withContext(Dispatchers.Default) {
             val context=currentCoroutineContext()
-            require(rig!=RigMode.LEARNED || SkinTokensEngine.installed(model)) { "Verified learned rig model is unavailable." }
+            if(rig==RigMode.LEARNED) {
+                require(SkinTokensEngine.installed(model)) {
+                    if(SkinTokensEngine.bundleState(model)==SkinTokensBundleState.DAMAGED) "The installed SkinTokens bundle is damaged. Reinstall it from the model panel."
+                    else "Verified learned rig model is unavailable."
+                }
+                SkinTokensEngine.requireMemory()
+            }
             // Establish the provisional skeleton before simplification so joints do not drift.
             val joints=if(rig==RigMode.TEMPLATE) humanoidJoints(mesh) else null
     val protected=joints?.let(::jointProtection) ?: { _:Vec3 -> false }
