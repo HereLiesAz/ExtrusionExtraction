@@ -25,8 +25,8 @@ Large renders only (6-9) via CLI: identical to the earlier four-view run (64 -> 
 GitHub's alert API is not readable from the agent session (403). The Gradle build classpath (AGP 8.7.3) was resolved
 and checked against OSV instead: 60 advisories (3 critical, 22 high, 32 moderate, 2 low) across 14 artifacts, all
 transitive build-tool dependencies (netty, bouncycastle, guava, protobuf, jose4j, jdom2, commons-compress).
-`buildscript` constraints in the root `build.gradle.kts` raise them to fixed releases. Remaining: kotlin-gradle-plugin
-2.1.21 (fixed only in 2.4.20-Beta1; not upgraded). Revisit the constraints when AGP is upgraded.
+`buildscript` constraints in the root `build.gradle.kts` raise them to fixed releases. Remaining at the time: kotlin-gradle-plugin
+2.1.21 (fixed only in 2.4.20-Beta1); the Kotlin 2.4.21 update below resolves it. The constraints were written against AGP 8.7.3 and should be re-checked against 9.5.3.
 Verified: `:androidApp:assembleDebug` and `:shared:desktopTest` (98 tests) pass; headless tests pass.
 
 Proof the constraints reach the plugin class loader (not just `buildEnvironment`): `scripts/plugin-classpath-probe.init.gradle.kts`
@@ -238,3 +238,15 @@ Findings: `convey` 0.5.1 (JitPack, tag) is built on Kotlin 2.1.20 and Compose 1.
 - [x] 8. Sheet motion declared through the convey grammar (`reveal`) instead of raw springs; tested. Fling inertia is physics (`decayedVelocity`), not a meaning, and stays as is
 - [ ] 9. Android compile (no SDK here; JDK 21 and the convey AAR are unverified on Android)
 - [ ] 10. Chip/switch colour patch offered on `convey` `main` as HereLiesAz/convey#38 (draft; not compilable here, AGP 9.5.3 unresolved, so its CI is the check). Repin this app to a release tag when one carries it
+
+## Toolchain update (Kotlin 2.4.21)
+
+Request: "Update kotlin"; scope chosen: everything including AGP 9.5.3, matching `convey` main.
+
+- [x] 1. Gradle 9.9.3; Kotlin 2.4.21 (`shared`, `headless`, `webApp`, root plugins); Compose 1.12.2; AGP 9.5.3
+- [x] 2. `shared` moves to `com.android.kotlin.multiplatform.library`; `androidApp` drops `kotlin("android")`; compileSdk 37
+- [x] 3. Native SkinTokens CMake build relocated from `shared` to `androidApp` (the KMP library plugin has no NDK support)
+- [x] 4. App pinned to `convey` main (`691365e6`); the 0.5.1-based pin is gone
+- [x] 5. `:shared:desktopTest` 179 tests, 0 failures; `:desktopApp:compileKotlin`; `:androidApp` configures (task listing resolves)
+- [ ] 6. Android compile, APK packaging and the relocated native build: not verifiable here (no Android SDK or NDK)
+- [ ] 7. Root `buildscript` dependency constraints (security advisories) were written for AGP 8.7.3; re-check them against AGP 9.5.3's classpath
