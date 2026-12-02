@@ -5,7 +5,45 @@ requested:
   - desktop-package
   - jules-glee
 new_workflow_request:
-  name: ""
-  purpose: ""
-  required_inputs: []
+  name: pr-validation
+  purpose: >-
+    Run the repository's unit and browser tests and a web-distribution build on every pull request, so a change
+    that breaks them cannot merge unnoticed. Today the only PR-time checks are GitHub-managed (CodeQL, dependency
+    submission); the tests run only on a contributor's machine or in the release path. See docs/WEB.md,
+    "Automated checks". Generalised: the command lists, JDK versions and SDK packages are inputs, so any Gradle
+    repository can use the same workflow.
+  trigger:
+    - pull_request (opened, synchronize, reopened) targeting the default branch
+  required_inputs:
+    - name: gradle-jobs
+      description: >-
+        List of jobs, each with a Gradle working directory, task list, JDK version and optional extras. For this
+        repository (the jobs are independent and may run in parallel):
+        (1) dir=. , jdk=21, android-sdk=[platforms;android-37.0, build-tools;36.0.0],
+            tasks=":shared:desktopTest :androidApp:testDebugUnitTest :desktopApp:compileKotlin :androidApp:assembleDebug";
+        (2) dir=headless, jdk=17, tasks="test";
+        (3) dir=webApp, jdk=21, browser=chrome-headless, tasks="jsBrowserDistribution jsTest";
+        (4) python3 scripts: "python3 -m unittest discover -s scripts -p 'test_*.py'".
+    - name: gradle-args
+      description: >-
+        Extra Gradle arguments applied to every job. For this repository: "--no-daemon --stacktrace". The jobs run with
+        dependency verification at its default (strict), because each build has a committed verification-metadata.xml.
+    - name: maven-mirror
+      description: >-
+        Optional Maven Central mirror URL, exported as EE_MAVEN_MIRROR, for runners that hit HTTP 429 from Maven Central
+        on a cold cache (docs/ARCHITECTURE.md, "Cold-cache HTTP 429"). Optional; empty by default.
+    - name: cache
+      description: >-
+        Cache the Gradle user home keyed on the hashes of **/*.gradle.kts, gradle/libs.versions.toml,
+        gradle/wrapper/gradle-wrapper.properties and **/verification-metadata.xml; this also reduces Maven Central
+        requests.
   required_secrets: []
+  notes:
+    - >-
+      Not requested here, because they need the optional native build and model downloads and already belong to the
+      release path: the model-backed Linux smoke test and the native-matrix lanes.
+    - >-
+      Must not assume the model files are present. Tests that need them skip explicitly (JUnit Assume; see the test
+      sources) and the workflow should surface the skip count in its summary.
+    - >-
+      Android SDK licences are accepted non-interactively on the runner; no signing keys are involved.
