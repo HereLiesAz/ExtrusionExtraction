@@ -38,6 +38,9 @@ android {
         externalNativeBuild { cmake { path = rootProject.file("native/skintokens/CMakeLists.txt"); version = "3.31.6" } }
     }
     buildFeatures { compose = true }
+    // AGP 9 refuses to run lint on a JVM older than the project's target; pin lint to 21 so a Gradle
+    // daemon on 17 (CodeQL's autobuild) still resolves the task graph.
+    lint { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
