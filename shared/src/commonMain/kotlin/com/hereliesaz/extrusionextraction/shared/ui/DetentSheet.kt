@@ -17,29 +17,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** Bottom sheet with discrete detents (peek, half, full).
+/** Bottom sheet with discrete detents: the peek (exactly the handle and [header]), then each of [expanded].
  * Only the handle and [header] drag the sheet, so the [content] below can scroll freely; releasing snaps to the
- * detent the flick velocity points at ([snapDetent]). Tapping the handle toggles peek and half.
+ * detent the flick velocity points at ([snapDetent]). Tapping the handle toggles peek and the first expanded detent.
+ * [onHeight] reports the live sheet height so the preview behind it can keep the model in the visible area.
  */
 @Composable
-internal fun DetentSheet(heights:List<Dp>,detent:Int,onDetent:(Int)->Unit,modifier:Modifier=Modifier,
+internal fun DetentSheet(expanded:List<Dp>,detent:Int,onDetent:(Int)->Unit,onHeight:(Dp)->Unit,modifier:Modifier=Modifier,
                          header:@Composable ColumnScope.()->Unit,content:@Composable ColumnScope.()->Unit) {
-    require(heights.size>=2)
+    require(expanded.isNotEmpty())
     val density=LocalDensity.current
-    val px=heights.map { with(density){ it.toPx() } }
+    var headerPx by remember { mutableStateOf(0) }
+    val px=listOf(with(density){ Touch.handle.toPx() }+headerPx)+expanded.map { with(density){ it.toPx() } }
     val scope=rememberCoroutineScope()
     val height=remember { Animatable(px[detent.coerceIn(px.indices)]) }
     LaunchedEffect(detent,px) { height.animateTo(px[detent.coerceIn(px.indices)],spring(stiffness=Spring.StiffnessMediumLow)) }
     val drag=rememberDraggableState { delta ->
         scope.launch { height.snapTo((height.value-delta).coerceIn(px.min(),px.max())) }
     }
-    Surface(modifier.fillMaxWidth().height(with(density){ height.value.toDp() }),
+    val shown=with(density){ height.value.toDp() }
+    LaunchedEffect(shown) { onHeight(shown) }
+    Surface(modifier.fillMaxWidth().height(shown),
         shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),tonalElevation=6.dp,shadowElevation=12.dp) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.draggable(drag,Orientation.Vertical,onDragStopped={ velocity ->
@@ -52,7 +57,8 @@ internal fun DetentSheet(heights:List<Dp>,detent:Int,onDetent:(Int)->Unit,modifi
                     contentAlignment=Alignment.Center) {
                     Box(Modifier.width(40.dp).height(4.dp).background(MaterialTheme.colorScheme.outline,RoundedCornerShape(2.dp)))
                 }
-                Column(Modifier.padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(Touch.spacing),content=header)
+                Column(Modifier.onSizeChanged { headerPx=it.height }.padding(start=16.dp,end=16.dp,bottom=Touch.spacing),
+                    verticalArrangement=Arrangement.spacedBy(Touch.spacing),content=header)
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement=Arrangement.spacedBy(Touch.spacing),content=content)

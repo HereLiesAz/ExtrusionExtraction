@@ -95,6 +95,7 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
     var showMesh by remember { mutableStateOf(false) }
     var removed by remember { mutableStateOf<RemovedReference?>(null) }
     var detent by remember { mutableStateOf(1) }
+    var sheetHeight by remember { mutableStateOf(0.dp) }
     var advanced by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready") }
     var transfer by remember { mutableStateOf<TransferProgress?>(null) }
@@ -609,8 +610,8 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                             }
                         }
                     }
-                    val hint=if(showMesh && model!=null) (if(model.atlas==null) "Vertex colors · " else "")+"drag to rotate · pinch to zoom · double-tap to reset"
-                        else if(current!=null) current.name+" · pinch to zoom · double-tap to reset" else null
+                    val hint=if(showMesh && model!=null) (if(model.atlas==null) "Vertex colors · " else "")+"drag rotates · pinch zooms · double-tap resets"
+                        else if(current!=null) current.name+" · pinch zooms · double-tap resets" else null
                     hint?.let { Text(it,Modifier.align(Alignment.BottomCenter).padding(8.dp),style=MaterialTheme.typography.labelSmall,
                         color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis) }
                 }
@@ -630,12 +631,10 @@ fun App(modelInstalled:()->Boolean, selectModel:((TransferProgress)->Unit,(Resul
                         }
                     }
                 } else {
-                    val peek=232.dp
-                    val half=(maxHeight*.58f).coerceAtLeast(peek+120.dp)
+                    val half=(maxHeight*.58f).coerceAtLeast(300.dp)
                     val full=(maxHeight*.94f).coerceAtLeast(half+80.dp)
-                    val shown=listOf(peek,half,full)[detent.coerceIn(0,2)]
-                    preview(Modifier.fillMaxSize().padding(bottom=minOf(shown,maxHeight*.5f)))
-                    DetentSheet(listOf(peek,half,full),detent,{ detent=it },Modifier.align(Alignment.BottomCenter),header,content)
+                    preview(Modifier.fillMaxSize().padding(bottom=minOf(sheetHeight,maxHeight*.5f)))
+                    DetentSheet(listOf(half,full),detent,{ detent=it },{ sheetHeight=it },Modifier.align(Alignment.BottomCenter),header,content)
                 }
             }
         }
