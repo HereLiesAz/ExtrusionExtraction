@@ -340,7 +340,7 @@ Request: "Absolutely everything in these audits needs to be fixed." Source: Glee
 - [x] S14 pairing field no silent truncation
 - [x] S15 preview error cleared on success
 - [x] S16 errors mapped to short causes, full text copyable; Colab developer errors hidden from end users
-- [~] S17 engine notes on the photos (mask overlay, skipped badge, order, adjustments) — partial: skipped badge, order, adjustments shipped; the mask overlay on photos is NOT built (needs the engine foreground masks plumbed through the session)
+- [x] S17 engine notes on the photos (mask overlay, skipped badge, order, adjustments)
 
 ### W6 UI system, redesign, accessibility
 - [x] U1 true monochrome `ColorScheme` + convey tokens; remove purple/mint/amber; red for failure only
@@ -381,5 +381,7 @@ Legend: `[x]` done, `[~]` partly done (reason on the line).
 - Integrated: geometry, engines, build, web and platform branches, plus the app-state and UI work, merged on main through PRs #47–#49 and the follow-up cherry-picks.
 - Executed on the merged tree: `:shared:desktopTest` + `:androidApp:testDebugUnitTest` 388 tests, 0 failures, 1 skipped; `:androidApp:assembleDebug`, `:desktopApp:compileKotlin`, `:desktopApp:packageDeb`; `-p headless test`; `-p webApp jsBrowserDistribution jsTest` 43 tests, 0 failures.
 - Not individually re-checked: the ticks for items delivered by the workstream agents rest on their commits and the green builds above, not on a fresh per-item review.
-- Open: S17 mask overlay; artwork provenance (owner); the convey repo `central-dispatch` check needs the `WORKFLOWS_GATEWAY_URL` repo variable (settings, not code).
+- Open: artwork provenance (owner); the convey repo `central-dispatch` check needs the `WORKFLOWS_GATEWAY_URL` repo variable (settings, not code).
 - Unverified: anything on a real Android device or in a real browser — BackHandler, clipboard, foreground-service behaviour, normal-map tangent convention beyond its invariants.
+
+- S17 closed afterwards: `foregroundPreview`/`backgroundRuns` (commonMain), `ReconstructionSession.foregroundPreviews`, `Workspace.viewMasks`, `MaskVeil` on the film strip; `ForegroundPreviewTest` (6) and three `WorkspaceLogicTest` cases; `:shared:desktopTest`, `:androidApp:assembleDebug` + `testDebugUnitTest`, `-p headless test`, `-p webApp jsBrowserDistribution jsTest` all pass. Not looked at on a screen.
