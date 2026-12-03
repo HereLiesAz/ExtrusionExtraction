@@ -27,7 +27,7 @@ internal class Held(val id:Int,val image:ViewImage,val thumb:HTMLCanvasElement)
 internal class Slot(val ref:Held) { var removed=false;var timer=0 }
 private class Focus(val id:Int,val kind:String,val near:Int)
 
-private class Stage(val canvas:HTMLCanvasElement,val yaw:HTMLInputElement,val pitch:HTMLInputElement,val texture:HTMLInputElement,
+private class PreviewStage(val canvas:HTMLCanvasElement,val yaw:HTMLInputElement,val pitch:HTMLInputElement,val texture:HTMLInputElement,
                     val wire:HTMLInputElement,val joints:HTMLInputElement,val jointsRow:HTMLElement,val variant:HTMLSelectElement)
 
 internal class Workspace(private val store:WorkspaceStore,private val undoMillis:Int) {
@@ -42,7 +42,7 @@ internal class Workspace(private val store:WorkspaceStore,private val undoMillis
     private var previewJob:Job?=null
     private var view=ViewTransform()
     private var busy=false
-    private var stage:Stage?=null
+    private var stage:PreviewStage?=null
     private var remembered:Settings?=null
     private var saver:Job?=null
     private var dirtyReferences=false
@@ -337,7 +337,7 @@ internal class Workspace(private val store:WorkspaceStore,private val undoMillis
         if(keep) persist(result=true)
     }
 
-    private fun ensureStage():Stage {
+    private fun ensureStage():PreviewStage {
         stage?.let { return it }
         val host=element("stage")
         host.innerHTML="""
@@ -352,7 +352,7 @@ internal class Workspace(private val store:WorkspaceStore,private val undoMillis
 </div>
 <label class="select"><span>Rig</span><select id="variant"></select></label>
 </div>"""
-        val s=Stage(element("preview") as HTMLCanvasElement,input("yaw"),input("pitch"),input("texture"),input("wire"),
+        val s=PreviewStage(element("preview") as HTMLCanvasElement,input("yaw"),input("pitch"),input("texture"),input("wire"),
             input("joints"),element("jointsRow"),element("variant") as HTMLSelectElement)
         remembered?.let {
             s.yaw.value=it.yaw.toString();s.pitch.value=it.pitch.toString()
