@@ -95,6 +95,8 @@ internal class Workspace(private val scope:CoroutineScope,private val p:Platform
     var session by mutableStateOf<ReconstructionSession?>(null); private set
     /** Estimated azimuth (degrees from the first photo) of each photo the model was made from, by file name. */
     var viewAzimuths by mutableStateOf<Map<String,Float>>(emptyMap()); private set
+    /** The engine's foreground for each photo that has one, by file name: what the last generation actually used. */
+    var viewMasks by mutableStateOf<Map<String,ByteArray>>(emptyMap()); private set
     var variants by mutableStateOf(emptyMap<RigMode,GeneratedModel>()); private set
     var activeVariant by mutableStateOf(RigMode.NONE)
     var source by mutableStateOf(ModelSource.LOCAL); private set
@@ -264,6 +266,8 @@ internal class Workspace(private val scope:CoroutineScope,private val p:Platform
                 session?.close?.invoke()
                 session=result; variants=mapOf(RigMode.NONE to result.base); activeVariant=RigMode.NONE
                 viewAzimuths=if(result.azimuthsDegrees.size==refs.size) refs.map { it.name }.zip(result.azimuthsDegrees).toMap() else emptyMap()
+                viewMasks=if(result.foregroundPreviews.size==refs.size)
+                    refs.map { it.name }.zip(result.foregroundPreviews).mapNotNull { (n,m) -> m?.let { n to it } }.toMap() else emptyMap()
                 source=ModelSource.LOCAL; stale=false; showMesh=true; notice=null
             } catch(e:CancellationException) {
                 notice=Copy.CANCELLED; throw e
@@ -401,7 +405,7 @@ internal class Workspace(private val scope:CoroutineScope,private val p:Platform
     }
 
     fun acceptColab(imported:Map<RigMode,GeneratedModel>) {
-        playing=false; session?.close?.invoke(); session=null; viewAzimuths=emptyMap(); variants=imported
+        playing=false; session?.close?.invoke(); session=null; viewAzimuths=emptyMap(); viewMasks=emptyMap(); variants=imported
         smoothing=0f; appliedSmoothing=0f; shaped=null
         activeVariant=imported.keys.firstOrNull() ?: RigMode.NONE
         source=ModelSource.COLAB; stale=false; showMesh=true; failure=null; notice="Imported."

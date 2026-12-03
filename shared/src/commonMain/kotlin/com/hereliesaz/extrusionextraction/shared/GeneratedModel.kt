@@ -13,9 +13,12 @@ class GeneratedModel(val mesh:Mesh,val rig:Rig?,val atlas:TextureAtlas?,val glb:
  * [notes] lists the adjustments made on the user's behalf (skipped or reordered references, lower mesh detail).
  * [azimuthsDegrees] is each input reference's estimated azimuth from the first, indexed like the inputs; empty when
  * the engine did not estimate viewpoints (four references, or automatic ordering off).
+ * [foregroundPreviews] is each input reference's [foregroundPreview], indexed like the inputs; null for a reference that
+ * carried no mask. Empty when the engine kept no masks.
  */
 class ReconstructionSession(val base:GeneratedModel,
                             val createVariant:suspend (RigMode,(String)->Unit)->GeneratedModel,
                             val close:()->Unit={},
                             val notes:List<String> = emptyList(),
-                            val azimuthsDegrees:List<Float> = emptyList())
+                            val azimuthsDegrees:List<Float> = emptyList(),
+                            val foregroundPreviews:List<ByteArray?> = emptyList())

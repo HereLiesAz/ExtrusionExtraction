@@ -32,7 +32,9 @@ Appearance (`ui/Theme.kt`): a neutral ladder from `#000000` to `#FFFFFF`; red on
 
 Gestures (`ui/Stage.kt`, maths in `TouchMath.kt`): one finger or the primary mouse button rotates and keeps spinning after a flick; two fingers pinch-zoom and pan; double tap magnifies then resets; wheel zooms and the secondary button pans; arrow keys, + and - and 0 and named accessibility actions do the same. The film strip (`ui/Strip.kt`) selects on tap, reorders by long press then drag, removes by pulling a frame up out of the strip, and publishes Move earlier, Move later and Remove as accessibility actions.
 
-Not built, and said so: a mask overlay on the photographs and an azimuth arc of estimated viewpoints (the engine does not yet report either); real-device TalkBack, VoiceOver and foreground-service behaviour.
+The film strip also shows what the engine used: a ring of estimated viewpoints (`ReconstructionSession.azimuthsDegrees`) and the photographs' foreground, with the background dimmed (`ReconstructionSession.foregroundPreviews`, a 48-square grid from `foregroundPreview`). Both are dropped once an input changes or a Colab model is imported, and neither exists for a Colab result.
+
+Not built, and said so: real-device TalkBack, VoiceOver and foreground-service behaviour.
 
 ## Conveyance
 
