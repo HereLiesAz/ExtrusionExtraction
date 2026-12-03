@@ -279,7 +279,8 @@ suspend fun generateLocal(model:File,images:List<ViewImage>,resolution:Int,autom
     GeneratedModel(finalMesh,finalRig,atlas,writeGlb(finalMesh,finalRig,atlas))
         }
     }
-    ReconstructionSession(buildVariant(RigMode.NONE,progress),buildVariant,notes=adjustments.notes,azimuthsDegrees=azimuths)
+    ReconstructionSession(buildVariant(RigMode.NONE,progress),buildVariant,notes=adjustments.notes,azimuthsDegrees=azimuths,
+        foregroundPreviews=masked.map(::foregroundPreview))
 }
 
 /** Execute a real small ONNX graph without acquiring model weights. */

@@ -45,7 +45,9 @@ import kotlin.math.abs
 internal class StripState(val selected:ViewImage?,val flagged:String?,val fragments:Map<ViewImage,EdgeFragments>,
                           val skipped:Set<String>,val busy:Boolean,
                           /** Estimated azimuth in degrees from the first photo, by file name; empty when none was estimated. */
-                          val azimuths:Map<String,Float> = emptyMap())
+                          val azimuths:Map<String,Float> = emptyMap(),
+                          /** The engine's foreground for each photo, by file name (a [MASK_PREVIEW] grid); empty when none was kept. */
+                          val masks:Map<String,ByteArray> = emptyMap())
 
 /** The film strip: [EeSpace.frame] frames in the order the engine will read them. The first is the front and carries a
  * white dot; a frame with detached fragments carries a red one. Tap selects. Press and hold, then drag sideways, reorders.
@@ -108,6 +110,7 @@ internal fun FilmStrip(images:List<ViewImage>,state:StripState,bitmap:(ViewImage
                     .border(if(on || bad) EeSpace.selection else EeSpace.hairline,
                         if(bad) EeColor.Failure else if(on) EeColor.Emphasis else EeColor.Hairline)) {
                     Image(remember(image){ bitmap(image) },null,Modifier.fillMaxSize().padding(2.dp),contentScale=ContentScale.Fit)
+                    state.masks[image.name]?.let { MaskVeil(it) }
                     if(index==0) Box(Modifier.align(Alignment.TopStart).padding(5.dp).size(6.dp).background(EeColor.Emphasis,CircleShape))
                     if((state.fragments[image]?.count ?: 0)>0) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(6.dp).background(EeColor.Failure,CircleShape))
                     if(image.name in state.skipped) Text("Skipped",Modifier.align(Alignment.BottomCenter).background(EeColor.Black.copy(alpha=.8f)).fillMaxWidth(),
@@ -141,6 +144,20 @@ internal fun FilmStrip(images:List<ViewImage>,state:StripState,bitmap:(ViewImage
                 drawLine(EeColor.Secondary,Offset(c.x,c.y-r),Offset(c.x,c.y+r),1.6.dp.toPx())
             }
         }
+    }
+}
+
+/** Dims what the engine treated as background, over the photo it sits on: the part left bright is the part that was
+ * modelled. Decoration only; the frame's own description carries the meaning.
+ */
+@Composable
+private fun MaskVeil(preview:ByteArray) {
+    val runs=remember(preview) { backgroundRuns(preview) }
+    Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+        val cell=size.minDimension/MASK_PREVIEW
+        val left=(size.width-cell*MASK_PREVIEW)/2;val top=(size.height-cell*MASK_PREVIEW)/2
+        for(run in runs) drawRect(EeColor.Black.copy(alpha=.62f),Offset(left+run[1]*cell,top+run[0]*cell),
+            androidx.compose.ui.geometry.Size((run[2]-run[1])*cell,cell))
     }
 }
 
