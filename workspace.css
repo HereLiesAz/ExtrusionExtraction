@@ -1,0 +1,96 @@
+/* Monochrome. Neutral ladder only; red appears for failure and nowhere else. */
+:root{
+  color-scheme:dark;
+  --bg:#000000;--surface:#0B0B0B;--raised:#141414;--hairline:#262626;--edge:#6B6B6B;
+  --muted:#8A8A8A;--text:#E8E8E8;--strong:#FFFFFF;--fail:#C4372B;
+  --target:48px;--hero:56px;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;background:var(--bg);font-size:15px;line-height:1.4}
+
+main{max-width:640px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:16px}
+main.has-model{max-width:1200px;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr);grid-template-areas:"head head" "stage strip" "stage acts";grid-template-rows:auto auto 1fr;align-items:start;gap:16px 24px}
+header{grid-area:head;display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--hairline)}
+h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;color:var(--strong)}
+#status{min-height:20px;color:var(--muted);font-size:14px;overflow-wrap:anywhere;border-left:3px solid transparent;padding-left:0}
+#status.fail{border-left-color:var(--fail);padding-left:10px;color:var(--text)}
+#status:empty{min-height:0}
+
+section{min-width:0;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+#stage{grid-area:stage;position:sticky;top:16px}
+#stage:empty{display:none}
+#strip{grid-area:strip}
+#acts{grid-area:acts}
+
+/* Acts. Every one is at least 48px; the single Hero is 56px, light, full width. Everything else is quiet. */
+button,a.act,label.act{
+  font:inherit;font-size:15px;font-weight:500;color:var(--text);background:var(--raised);
+  border:1px solid var(--hairline);border-radius:8px;min-height:var(--target);padding:0 16px;
+  display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;cursor:pointer;
+  position:relative;touch-action:manipulation;-webkit-tap-highlight-color:transparent
+}
+.act.hero{min-height:var(--hero);width:100%;background:#F2F2F2;color:#000;border-color:#F2F2F2;font-size:15px;font-weight:600;letter-spacing:.06em}
+.hero:focus-visible{outline-color:var(--strong)}
+
+/* A file input lives inside its act: invisible, still focusable, and the act shows the ring. */
+.act input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
+.act:has(input:focus-visible){outline:2px solid var(--strong);outline-offset:2px}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,.viewer-frame:focus-visible{outline:2px solid var(--strong);outline-offset:2px}
+
+.settings{display:flex;flex-direction:column;gap:4px}
+label.range{display:flex;justify-content:space-between;align-items:center;min-height:var(--target);color:var(--text)}
+label.range output{color:var(--muted);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;min-height:var(--target);margin:0;accent-color:var(--strong);background:transparent;cursor:pointer;touch-action:pan-y}
+label.switch{display:flex;align-items:center;gap:12px;min-height:var(--target);cursor:pointer}
+label.switch input{width:24px;height:24px;margin:0;accent-color:var(--strong);flex:none;cursor:pointer}
+select{font:inherit;color:var(--text);background:var(--raised);border:1px solid var(--hairline);border-radius:8px;min-height:var(--target);padding:0 12px;width:100%}
+label.select{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:14px}
+
+/* References: 64px frames; the selected one carries a 2px white border. */
+ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+li.reference,li.residue{display:flex;align-items:center;gap:8px;min-height:64px}
+button.frame{flex:none;width:64px;height:64px;min-height:64px;padding:0;border:1px solid var(--hairline);border-radius:6px;background:var(--raised);overflow:hidden}
+li.selected button.frame{border:2px solid var(--strong)}
+button.frame canvas{width:100%;height:100%;display:block;object-fit:contain}
+li .name{flex:1;min-width:0;color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li button.mini{flex:none;min-width:var(--target);padding:0 10px;font-size:14px}
+li.residue button.undo{flex:1;min-height:64px;border-style:dashed;border-color:var(--edge);color:var(--strong);animation:collapse .24s ease-out}
+
+/* Preview */
+#preview{width:100%;height:auto;aspect-ratio:1;display:block;background:var(--bg);border:1px solid var(--hairline);border-radius:8px;touch-action:pan-y;cursor:grab;user-select:none}
+#preview:active{cursor:grabbing}
+.stage-controls{display:flex;flex-direction:column;gap:4px}
+.chips{display:flex;flex-wrap:wrap;gap:4px 20px}
+
+/* Reference viewer */
+.viewer{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+.viewer-frame{width:min(92vw,calc(100vh - 120px),720px);aspect-ratio:1;overflow:hidden;border:1px solid var(--edge);border-radius:8px;background:var(--surface);touch-action:none;cursor:grab;display:flex;align-items:center;justify-content:center}
+.viewer-frame canvas{width:100%;height:100%;display:block;transform-origin:50% 50%;will-change:transform;pointer-events:none}
+.viewer button{min-width:120px}
+
+/* Motion. A blocked act shakes and the gate is escorted to; busy work deforms the element it started from. */
+.shake{animation:shake .42s cubic-bezier(.36,.07,.19,.97) both}
+[data-busy]{animation:yield 1.1s ease-in-out infinite alternate}
+@keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-7px)}40%,60%{transform:translateX(7px)}}
+@keyframes yield{from{transform:scaleX(1)}to{transform:scaleX(.965)}}
+@keyframes collapse{from{min-height:88px;opacity:.4}to{min-height:64px;opacity:1}}
+@keyframes fade{0%,100%{opacity:1}30%,70%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){
+  *{scroll-behavior:auto!important}
+  .shake{animation:fade 1.2s linear both}
+  [data-busy]{animation:none;opacity:.6}
+  li.residue button.undo{animation:none}
+}
+
+@media (max-width:899px){
+  main.has-model{display:flex;max-width:640px;align-items:stretch}
+  #stage{position:static}
+}
+@media (max-width:420px){
+  main{padding:12px 16px 40px}
+  section{padding:12px}
+}
+ol:empty{display:none}
