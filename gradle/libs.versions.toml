@@ -14,7 +14,7 @@ onnxruntime = "1.22.0"
 # become ambiguous and JitPack builds each distinct ref string separately.
 convey = "04d348a9c227953614933a780ddac19a144a39ff"
 activity-compose = "1.10.1"
-androidx-browser = "1.8.0"
+androidx-browser = "1.10.0"
 play-services-auth = "22.0.0"
 junit = "4.13.2"
 
