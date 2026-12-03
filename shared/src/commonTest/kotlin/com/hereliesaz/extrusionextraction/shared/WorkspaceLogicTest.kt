@@ -106,6 +106,31 @@ class WorkspaceLogicTest {
         assertEquals(HeroKind.EXPORT,ws.hero)
     }
 
+    @Test fun theEnginesForegroundsReachTheWorkspaceByFileName() {
+        val (ws,rig)=workspace()
+        val grid=ByteArray(MASK_PREVIEW*MASK_PREVIEW){ 1 }
+        rig.generate={ _,_,_,_ -> ReconstructionSession(triangle,{ _,_ -> triangle },foregroundPreviews=listOf(grid,null,grid,null)) }
+        ws.accept(photos(VIEW_COUNT)); ws.generate()
+        assertEquals(setOf("p0","p2"),ws.viewMasks.keys,"a photo without a mask has none")
+        assertSame(grid,ws.viewMasks["p0"])
+    }
+
+    @Test fun masksOfTheWrongCountAreDroppedNotMisassigned() {
+        val (ws,rig)=workspace()
+        rig.generate={ _,_,_,_ -> ReconstructionSession(triangle,{ _,_ -> triangle },foregroundPreviews=listOf(ByteArray(MASK_PREVIEW*MASK_PREVIEW))) }
+        ws.accept(photos(VIEW_COUNT)); ws.generate()
+        assertTrue(ws.viewMasks.isEmpty())
+    }
+
+    @Test fun importingAModelDropsTheMasksOfTheLastGeneration() {
+        val (ws,rig)=workspace()
+        rig.generate={ _,_,_,_ -> ReconstructionSession(triangle,{ _,_ -> triangle },foregroundPreviews=List(VIEW_COUNT){ ByteArray(MASK_PREVIEW*MASK_PREVIEW) }) }
+        ws.accept(photos(VIEW_COUNT)); ws.generate()
+        assertEquals(VIEW_COUNT,ws.viewMasks.size)
+        ws.acceptColab(mapOf(RigMode.NONE to triangle))
+        assertTrue(ws.viewMasks.isEmpty())
+    }
+
     @Test fun removalIsReversibleInPlace() {
         val (ws,_)=workspace()
         ws.accept(photos(VIEW_COUNT))
