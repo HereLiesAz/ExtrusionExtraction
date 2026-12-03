@@ -1,6 +1,6 @@
 # Third-party notices
 
-Extrusion Extraction itself is MIT-licensed (see [LICENSE](LICENSE)). The installers, the Android APK, the
+Extrusion Extraction itself is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)). The installers, the Android APK, the
 web distribution and the Colab worker redistribute or embed the third-party components below. Each is used
 under its own licence; this file lists them with licence name, upstream source and, where the licence requires
 the text to travel with the software, the licence text.

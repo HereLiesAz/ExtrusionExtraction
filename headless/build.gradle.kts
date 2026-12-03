@@ -8,11 +8,11 @@ kotlin {
     sourceSets {
         val main by getting {
             kotlin.srcDirs("../shared/src/commonMain/kotlin", "../shared/src/jvmShared/kotlin", "../desktopApp/src/main/kotlin")
-            kotlin.exclude("**/App.kt", "**/ui/**", "**/Main.kt", "**/GoogleColabTransfer.kt", "**/DesktopColabAuth.kt")
+            kotlin.exclude("**/App.kt", "**/Workspace.kt", "**/DesktopInput.kt", "**/FileWorkspaceStore.kt", "**/ui/**", "**/Main.kt", "**/GoogleColabTransfer.kt", "**/DesktopColabAuth.kt")
         }
         val test by getting {
             kotlin.srcDirs("../shared/src/commonTest/kotlin", "../shared/src/desktopTest/kotlin", "../desktopApp/src/test/kotlin")
-            kotlin.include("**/ColabJobTest.kt", "**/HeadlessTest.kt", "**/ColabResultTest.kt", "**/ViewOrderingTest.kt", "**/WindowAlignmentTest.kt", "**/HeadlessArgsTest.kt", "**/DetailFallbackTest.kt", "**/FusionTest.kt", "**/ReconstructionOptionsTest.kt", "**/AlignWindowsTest.kt", "**/AdjustmentLogTest.kt")
+            kotlin.include("**/ColabJobTest.kt", "**/HeadlessTest.kt", "**/ColabResultTest.kt", "**/ViewOrderingTest.kt", "**/WindowAlignmentTest.kt", "**/HeadlessArgsTest.kt", "**/DetailFallbackTest.kt", "**/FusionTest.kt", "**/MeshRoughness.kt", "**/ReconstructionOptionsTest.kt", "**/AlignWindowsTest.kt", "**/AdjustmentLogTest.kt")
         }
     }
 }

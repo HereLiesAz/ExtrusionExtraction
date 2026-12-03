@@ -17,13 +17,13 @@ what terms. The PNG carries no author, tool or licence metadata.
 ## What is not known, and must be filled in by the rights holder
 
 These are facts only the owner can state. Until they are filled in, treat the icon as *all rights reserved by the repository
-owner* and do not assume it is covered by the MIT licence in `LICENSE` (which covers the source code).
+owner* and do not assume it is covered by the Apache-2.0 licence in `LICENSE` (which covers the source code).
 
 ~~~text
 Author / rights holder:
 Created with (tool, model or application; if a generative tool was used, its name, version and terms of use):
 Source material and any third-party content in it (fonts, photographs, stock, other artwork), with their licences:
-Licence for the image itself (for example MIT, CC BY 4.0, all rights reserved):
+Licence for the image itself (for example Apache-2.0, CC BY 4.0, all rights reserved):
 Date created:
 ~~~
 
