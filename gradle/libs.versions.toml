@@ -5,7 +5,7 @@
 kotlin = "2.4.21"
 agp = "9.5.3"
 compose = "1.12.2"
-coroutines = "1.10.2"
+coroutines = "1.11.0"
 serialization = "1.8.1"
 onnxruntime = "1.22.0"
 # convey (Conveyance design system) is consumed from JitPack at an exact commit. To repin, change this ONE
