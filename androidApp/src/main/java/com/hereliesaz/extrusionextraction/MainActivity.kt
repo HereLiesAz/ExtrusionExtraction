@@ -30,7 +30,11 @@ class MainActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         // Check the installed channel asynchronously; no GitHub fallback for Play installs.
-        AzUpdateChecker.check(this, "HereLiesAz/ExtrusionExtraction")
+        if (BuildConfig.PUBLISHED_GITHUB_BUILD) {
+            AzUpdateChecker.checkPublishedGitHubBuild(this, "HereLiesAz/ExtrusionExtraction")
+        } else {
+            AzUpdateChecker.check(this, "HereLiesAz/ExtrusionExtraction")
+        }
         // Always dark: transparent bars with light icons over the black window background (theme ee_window_background).
         enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(Color.TRANSPARENT),navigationBarStyle=SystemBarStyle.dark(Color.TRANSPARENT))
         val model=File(filesDir,"models/da3.onnx")
