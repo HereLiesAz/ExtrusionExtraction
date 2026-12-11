@@ -1,5 +1,7 @@
 package com.hereliesaz.extrusionextraction
 
+import com.hereliesaz.aznavrail.updates.AzUpdateChecker
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -27,6 +29,12 @@ import kotlinx.coroutines.withContext
 class MainActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        // Check the installed channel asynchronously; no GitHub fallback for Play installs.
+        if (BuildConfig.PUBLISHED_GITHUB_BUILD) {
+            AzUpdateChecker.checkPublishedGitHubBuild(this, "HereLiesAz/ExtrusionExtraction")
+        } else {
+            AzUpdateChecker.check(this, "HereLiesAz/ExtrusionExtraction")
+        }
         // Always dark: transparent bars with light icons over the black window background (theme ee_window_background).
         enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(Color.TRANSPARENT),navigationBarStyle=SystemBarStyle.dark(Color.TRANSPARENT))
         val model=File(filesDir,"models/da3.onnx")

@@ -42,6 +42,7 @@ android {
         targetSdk = 35
         versionCode = releaseCode ?: (parts[3] + 1)
         versionName = (parts.take(3) + buildComponent).joinToString(".")
+        buildConfigField("boolean", "PUBLISHED_GITHUB_BUILD", (releaseCode != null).toString())
         if (skinTokensSource != null) {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
             externalNativeBuild {
@@ -57,7 +58,7 @@ android {
         ndkVersion = "28.2.13676358"
         externalNativeBuild { cmake { path = rootProject.file("native/skintokens/CMakeLists.txt"); version = "3.31.6" } }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     // AGP 9 refuses to run lint on a JVM older than the project's target; pin lint to 21 so a Gradle
     // daemon on 17 (CodeQL's autobuild) still resolves the task graph.
     lint { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }
@@ -71,6 +72,7 @@ androidComponents {
     onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(noticesAssets, CopyNoticesToAssets::outputDir) }
 }
 dependencies {
+    implementation("com.github.HereLiesAz.AzNavRail:aznavrail-updates-compat:7052fedf07d3235b74c4848ab5284031393c6d5b")
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.browser)
