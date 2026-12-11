@@ -13,6 +13,11 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // Only the standalone updater resolves from this published Maven repository.
+        exclusiveContent {
+            forRepository { maven("https://raw.githubusercontent.com/HereLiesAz/AzNavRail/update-maven/") }
+            filter { includeModule("com.github.HereLiesAz.AzNavRail", "aznavrail-updates-compat") }
+        }
         providers.gradleProperty("mavenMirror").orElse(providers.environmentVariable("EE_MAVEN_MIRROR")).orNull
             ?.takeIf { it.isNotBlank() }?.let { maven(it) }
         google(); mavenCentral()

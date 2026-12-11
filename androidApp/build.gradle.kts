@@ -71,6 +71,7 @@ androidComponents {
     onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(noticesAssets, CopyNoticesToAssets::outputDir) }
 }
 dependencies {
+    implementation("com.github.HereLiesAz.AzNavRail:aznavrail-updates-compat:12.5")
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.browser)
