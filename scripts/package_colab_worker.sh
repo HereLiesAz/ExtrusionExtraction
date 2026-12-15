@@ -16,7 +16,14 @@ python3 -m unittest discover -s scripts -p test_colab_notebook.py
 cp -a headless/build/install/ExtrusionExtraction-headless/lib/. "$worker/lib/"
 cp -a build/colab-skintokens/host-install/common/. "$worker/native/"
 mkdir "$worker/gpu"
-cp headless/build/colab-cuda/onnxruntime_gpu-1.22.0.jar "$worker/gpu/"
+# The resolved CPU and CUDA artifacts must have exactly the same catalog version.
+# A clean Sync task removes obsolete GPU versions after dependency upgrades.
+cpu_jars=("$worker"/lib/onnxruntime-*.jar)
+[[ ${#cpu_jars[@]} -eq 1 && -f "${cpu_jars[0]}" ]] || { echo "Expected exactly one CPU ONNX Runtime jar" >&2; exit 1; }
+cpu_name="${cpu_jars[0]##*/}"
+gpu_name="onnxruntime_gpu-${cpu_name#onnxruntime-}"
+test -f "headless/build/colab-cuda/$gpu_name" || { echo "Missing matching CUDA overlay $gpu_name" >&2; exit 1; }
+cp "headless/build/colab-cuda/$gpu_name" "$worker/gpu/"
 # Vulkan is a separate native overlay: normal CPU workers must not require libvulkan.
 # Explicitly enabled only on a builder with compatible Vulkan headers and glslc.
 case "${EE_COLAB_BUILD_VULKAN:-0}" in
@@ -72,8 +79,11 @@ classpath=""
 case "${EE_COLAB_ONNX:-cpu}" in
     cpu) classpath="$root/lib/*" ;;
     cuda)
-        cuda="$root/gpu/onnxruntime_gpu-1.22.0.jar"
-        test -f "$cuda" || { echo "CUDA overlay not packaged" >&2; exit 1; }
+        cpu_jars=("$root"/lib/onnxruntime-*.jar)
+        [[ ${#cpu_jars[@]} -eq 1 && -f "${cpu_jars[0]}" ]] || { echo "Expected exactly one CPU ONNX Runtime jar" >&2; exit 1; }
+        cpu_name="${cpu_jars[0]##*/}"
+        cuda="$root/gpu/onnxruntime_gpu-${cpu_name#onnxruntime-}"
+        test -f "$cuda" || { echo "Matching CUDA overlay not packaged" >&2; exit 1; }
         classpath="$cuda"
         for jar in "$root"/lib/*.jar; do
             case "$(basename "$jar")" in onnxruntime-*.jar) ;; *) classpath="$classpath:$jar" ;; esac

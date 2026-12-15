@@ -39,7 +39,7 @@ tasks.named<JavaExec>("run") {
 }
 
 /** Optional precompiled CUDA overlay; ordinary headless/local builds still use CPU ORT. */
-tasks.register<Copy>("stageColabCuda") {
+tasks.register<Sync>("stageColabCuda") {
     from(colabCudaRuntime)
     into(layout.buildDirectory.dir("colab-cuda"))
 }
