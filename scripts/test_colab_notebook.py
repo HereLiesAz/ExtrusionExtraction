@@ -22,6 +22,27 @@ class ColabNotebookTest(unittest.TestCase):
                 self.assertIsNone(cell["execution_count"])
                 compile("".join(cell["source"]), cell["id"], "exec")
 
+    def test_cuda_overlay_must_match_packaged_cpu_version(self):
+        """Execute the notebook preflight with version-independent dummy files; no GPU needed."""
+        source = self._cell("ee-cell-3")
+        start = source.index("if ONNX_DEVICE == 'cuda':")
+        end = source.index("    # Colab may provide", start)
+        check = compile(source[start:end], "cuda-preflight", "exec")
+        with tempfile.TemporaryDirectory() as folder:
+            worker = Path(folder)
+            (worker / "lib").mkdir()
+            (worker / "gpu").mkdir()
+            (worker / "lib" / "onnxruntime-9.8.7.jar").touch()
+            (worker / "gpu" / "onnxruntime_gpu-1.22.0.jar").touch()
+            namespace = {"worker": worker, "ONNX_DEVICE": "cuda"}
+            with self.assertRaisesRegex(AssertionError, "matching CUDA overlay"):
+                exec(check, namespace)
+            (worker / "gpu" / "onnxruntime_gpu-9.8.7.jar").touch()
+            exec(check, namespace)
+            (worker / "lib" / "onnxruntime-1.0.0.jar").touch()
+            with self.assertRaisesRegex(AssertionError, "exactly one CPU"):
+                exec(check, namespace)
+
     def test_paired_worker_lifecycle(self):
         path = Path(__file__).resolve().parents[1] / "notebooks/ExtrusionExtraction.ipynb"
         notebook = json.loads(path.read_text(encoding="utf-8"))
